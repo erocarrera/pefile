@@ -4843,7 +4843,7 @@ class PE:
                     size - (rva - base_rva),  # size
                     base_rva=base_rva,
                     level=level + 1,
-                    dirs=dirs + [base_rva + res.OffsetToDirectory],
+                    dirs=[*dirs, base_rva + res.OffsetToDirectory],
                 )
 
                 if not entry_directory:

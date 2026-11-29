@@ -139,7 +139,6 @@ ignore = [
     "PTH123",   # builtin-open
     "RET503",   # implicit-return
     "RET505",   # superfluous-else-return
-    "RUF005",   # collection-literal-concatenation
     "RUF012",   # mutable-class-default
     "RUF015",   # unnecessary-iterable-allocation-for-first-element
     "S101",     # assert
