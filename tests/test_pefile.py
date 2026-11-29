@@ -15,9 +15,9 @@ pefile.MAX_SECTIONS = 128000
 
 
 corpus = Path(__file__).resolve().parents[1] / "pefile-tests" / "tests"
-REGRESSION_TESTS_DIR = corpus / "data"
-POCS_TESTS_DIR = corpus / "corkami/pocs"
-LIEF_TESTS_DIR = corpus / "lief-samples-PE"
+REGRESSION_TESTS = corpus / "data"
+POCS_TESTS = corpus / "corkami/pocs"
+LIEF_TESTS = corpus / "lief-samples-PE"
 
 if sys.version_info >= (3, 12):
     def unified_walk(top: str | Path, **kwargs) -> Iterable[tuple[Path, list[str], list[str]]]:
@@ -34,7 +34,7 @@ else:
 def _load_test_files():
     return tuple(
         dirpath / filename
-        for test_dir in (REGRESSION_TESTS_DIR, POCS_TESTS_DIR, LIEF_TESTS_DIR)
+        for test_dir in (REGRESSION_TESTS, POCS_TESTS, LIEF_TESTS)
         for dirpath, _, filenames in unified_walk(test_dir)
         for filename in filenames
         if not filename.endswith((".dmp", ".ABOUT", "empty_file"))
@@ -54,12 +54,12 @@ def test_pe_image_regression_test(pe_filename, REGEN=False):
     control_data_filename = f"{pe_filename}.dmp"
 
     if REGEN:
-        with open(control_data_filename, "wb") as control_data_f:
-            control_data_f.write(pe_file_data.encode("utf-8", "backslashreplace"))
+        with open(control_data_filename, "wb") as f:
+            f.write(pe_file_data.encode("utf-8", "backslashreplace"))
         return
 
-    with open(control_data_filename, "rb") as control_data_f:
-        control_data = control_data_f.read()
+    with open(control_data_filename, "rb") as f:
+        control_data = f.read()
 
     pe_file_data_hash = sha256(
         pe_file_data.encode("utf-8", "backslashreplace")
@@ -116,7 +116,7 @@ class TestPEFile:
     def test_get_rich_header_hash(self):
         """Verify the RICH_HEADER hashes."""
 
-        control_file = REGRESSION_TESTS_DIR / "kernel32.dll"
+        control_file = REGRESSION_TESTS / "kernel32.dll"
         pe = pefile.PE(control_file)
 
         assert pe.get_rich_header_hash() == "53281e71643c43d225011202b32645d1"
@@ -137,7 +137,7 @@ class TestPEFile:
         opposed to do a single pass.
         """
 
-        control_file = REGRESSION_TESTS_DIR / "MSVBVM60.DLL"
+        control_file = REGRESSION_TESTS / "MSVBVM60.DLL"
         pe = pefile.PE(control_file, fast_load=True)
         # Load the 16 directories.
         pe.parse_data_directories(directories=list(range(0x10)))
@@ -154,30 +154,30 @@ class TestPEFile:
     def test_imphash(self):
         """Test imphash values."""
 
-        assert pefile.PE(REGRESSION_TESTS_DIR / "mfc40.dll").get_imphash() == "b0f969ff16372d95ef57f05aa8f69409"
+        assert pefile.PE(REGRESSION_TESTS / "mfc40.dll").get_imphash() == "b0f969ff16372d95ef57f05aa8f69409"
 
-        assert pefile.PE(REGRESSION_TESTS_DIR / "kernel32.dll").get_imphash() == "437d147ea3f4a34fff9ac2110441696a"
+        assert pefile.PE(REGRESSION_TESTS / "kernel32.dll").get_imphash() == "437d147ea3f4a34fff9ac2110441696a"
 
-        assert pefile.PE(REGRESSION_TESTS_DIR / "66c74e4c9dbd1d33b22f63cd0318b72dea88f9dbb4d36a3383d3da20b037d42e").get_imphash() == "a781de574e0567285ee1233bf6a57cc0"  # noqa: E501
+        assert pefile.PE(REGRESSION_TESTS / "66c74e4c9dbd1d33b22f63cd0318b72dea88f9dbb4d36a3383d3da20b037d42e").get_imphash() == "a781de574e0567285ee1233bf6a57cc0"  # noqa: E501
 
-        assert pefile.PE(REGRESSION_TESTS_DIR / "cmd.exe").get_imphash() == "d0058544e4588b1b2290b7f4d830eb0a"
+        assert pefile.PE(REGRESSION_TESTS / "cmd.exe").get_imphash() == "d0058544e4588b1b2290b7f4d830eb0a"
 
     def test_exphash(self):
         """Test exphash values."""
 
-        assert pefile.PE(REGRESSION_TESTS_DIR / "mfc40.dll").get_exphash() == "62d630f6941ad56df3b0a079873a82bc"
+        assert pefile.PE(REGRESSION_TESTS / "mfc40.dll").get_exphash() == "62d630f6941ad56df3b0a079873a82bc"
 
-        assert pefile.PE(REGRESSION_TESTS_DIR / "kernel32.dll").get_exphash() == "247dcd1aa98526819ecf3c09cb12ad83"
+        assert pefile.PE(REGRESSION_TESTS / "kernel32.dll").get_exphash() == "247dcd1aa98526819ecf3c09cb12ad83"
 
-        assert pefile.PE(REGRESSION_TESTS_DIR / "66c74e4c9dbd1d33b22f63cd0318b72dea88f9dbb4d36a3383d3da20b037d42e").get_exphash() == "1f00d8a63daedf9970feb050bad38030"  # noqa: E501
+        assert pefile.PE(REGRESSION_TESTS / "66c74e4c9dbd1d33b22f63cd0318b72dea88f9dbb4d36a3383d3da20b037d42e").get_exphash() == "1f00d8a63daedf9970feb050bad38030"  # noqa: E501
 
-        assert pefile.PE(REGRESSION_TESTS_DIR / "cmd.exe").get_exphash() == ""
+        assert pefile.PE(REGRESSION_TESTS / "cmd.exe").get_exphash() == ""
 
     def test_write_header_fields(self):
         """Verify correct field data modification."""
 
         # Test version information writing
-        control_file = REGRESSION_TESTS_DIR / "MSVBVM60.DLL"
+        control_file = REGRESSION_TESTS / "MSVBVM60.DLL"
         pe = pefile.PE(control_file, fast_load=True)
         pe.parse_data_directories(
             directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]]
@@ -277,6 +277,7 @@ class TestPEFile:
         assert pe.DIRECTORY_ENTRY_DEBUG[0].struct.Type == 20
         assert pe.DIRECTORY_ENTRY_DEBUG[0].entry is None
         pe.close()
+
     def test_old_style_delay_import_phmod(self):
         """The VA fields of an old style delay import descriptor are each
         converted to an RVA, phmod must not take the value of pUnloadIAT.
@@ -321,7 +322,7 @@ class TestPEFile:
         """Parsing invalid data should fail (missing NT headers)."""
 
         # Take a known good file.
-        control_file = REGRESSION_TESTS_DIR / "MSVBVM60.DLL"
+        control_file = REGRESSION_TESTS / "MSVBVM60.DLL"
         pe = pefile.PE(control_file, fast_load=True)
 
         # Truncate it at the PE header and add invalid data
@@ -357,7 +358,7 @@ class TestPEFile:
         """Empty files should fail parsing."""
 
         # Take a known good file
-        control_file = REGRESSION_TESTS_DIR / "empty_file"
+        control_file = REGRESSION_TESTS / "empty_file"
         with pytest.raises(pefile.PEFormatError):
             pefile.PE(control_file)
 
@@ -483,7 +484,7 @@ class TestPEFile:
         """Test different rebasing methods produce the same image."""
 
         # Take a known good file
-        control_file = REGRESSION_TESTS_DIR / "MSVBVM60.DLL"
+        control_file = REGRESSION_TESTS / "MSVBVM60.DLL"
         pe = pefile.PE(control_file)
 
         def count_differences(data1, data2):
@@ -514,7 +515,7 @@ class TestPEFile:
         # This file used to crash pefile when attempting to relocate it:
         # https://github.com/erocarrera/pefile/issues/314
         control_file = (
-            REGRESSION_TESTS_DIR / "pefile-314/crash-8499a0bb33aeba8f59a172584abc7ca0ab82a78c"
+            REGRESSION_TESTS / "pefile-314/crash-8499a0bb33aeba8f59a172584abc7ca0ab82a78c"
         )
         pe = pefile.PE(control_file)
 
@@ -551,7 +552,7 @@ class TestPEFile:
         # go beyond a subsequent section's start address and if so, it's
         # truncated.
         #control_file = (
-        #    REGRESSION_TESTS_DIR / "924C62EF97E0B4939E9047B866037BB5BDDA92F9DA6D22F5DEEFC540856CDC0D.bin__aleph_overlapping_sections"  # noqa: E501
+        #    REGRESSION_TESTS / "924C62EF97E0B4939E9047B866037BB5BDDA92F9DA6D22F5DEEFC540856CDC0D.bin__aleph_overlapping_sections"  # noqa: E501
         #)
         #pe = pefile.PE(control_file)
 
@@ -571,7 +572,7 @@ class TestPEFile:
         # its section layout led to older versions of pefile not reading
         # the correct entry point data
         #control_file = (
-        #    REGRESSION_TESTS_DIR / "BackDoor.Poison.ex_bad_section_and_file_aligments_broke_pefile_1.2.10-93"
+        #    REGRESSION_TESTS / "BackDoor.Poison.ex_bad_section_and_file_aligments_broke_pefile_1.2.10-93"
         #)
         #pe = pefile.PE(control_file)
 
@@ -593,7 +594,7 @@ class TestPEFile:
         # The entry point is at 0x1018, hence it will correspond to reading at
         # offset 0x18 in the file.
         #control_file = (
-        #    REGRESSION_TESTS_DIR / "unconventional_PointerToRawData_values"
+        #    REGRESSION_TESTS / "unconventional_PointerToRawData_values"
         #)
         #pe = pefile.PE(control_file)
 
@@ -618,8 +619,8 @@ class TestPEFile:
         # not make any difference, the Windows loader still aligns the PointerToRawData
         # to 0x200.
         fname = "pe-bear_issue_11/packed.exe"
-        if (REGRESSION_TESTS_DIR / fname).exists():
-            control_file = REGRESSION_TESTS_DIR / fname
+        if (REGRESSION_TESTS / fname).exists():
+            control_file = REGRESSION_TESTS / fname
             pe = pefile.PE(control_file)
 
             # This is the correct EP data at file offset 0x161c00 (0x161D28 rounded down with alignment 0x200)
@@ -627,7 +628,7 @@ class TestPEFile:
 
         # The file has a section with PointerToRawData = VirtualAddress = 0xc. Section
         # data is read starting from zero, as 0xc gets rounded down to zero.
-        #control_file = REGRESSION_TESTS_DIR / "tiny-1.exe"
+        #control_file = REGRESSION_TESTS / "tiny-1.exe"
         #pe = pefile.PE(control_file)
 
         #self.assertEqual(
@@ -639,7 +640,7 @@ class TestPEFile:
         # The section "whole" has a PointerToRawData = 0x1 which gets rounded down to
         # zero. The whole file is then read and loaded at the section's VirtualAddress,
         # effectively creating a copy.
-        #control_file = REGRESSION_TESTS_DIR / "corkami_ange_testfiles/whole_pe_section.exe"
+        #control_file = REGRESSION_TESTS / "corkami_ange_testfiles/whole_pe_section.exe"
         #pe = pefile.PE(control_file)
 
         #self.assertEqual(
@@ -664,7 +665,7 @@ class TestPEFile:
         # Was issue: 12
 
         #control_file = (
-        #    REGRESSION_TESTS_DIR / "031.vxe_pefile_1.2.10-95_dword_alignment_was_not_ok_for_VS_VERSIONINFO"
+        #    REGRESSION_TESTS / "031.vxe_pefile_1.2.10-95_dword_alignment_was_not_ok_for_VS_VERSIONINFO"
         #)
         #pe = pefile.PE(control_file)
 
@@ -678,14 +679,14 @@ class TestPEFile:
 
     def test_overlay_github_issue_104(self):
         #control_file_pe = (
-        #    REGRESSION_TESTS_DIR / "307a69414b203f1116db677b8bc07130ae2b72cf33cf2ae5a39bf1bd484b587c_overlay_issue_104"
+        #    REGRESSION_TESTS / "307a69414b203f1116db677b8bc07130ae2b72cf33cf2ae5a39bf1bd484b587c_overlay_issue_104"
         #)
         #pe = pefile.PE(control_file_pe)
         #overlay_offset = pe.get_overlay_data_start_offset()
         #self.assertEqual(overlay_offset, 14848)
 
         #control_file_pe = (
-        #    REGRESSION_TESTS_DIR / "3096e39df63c0be68746ea3bbe528c067b6eb45e2d61cc167712c3b1e0966be3_overlay_issue_104"
+        #    REGRESSION_TESTS / "3096e39df63c0be68746ea3bbe528c067b6eb45e2d61cc167712c3b1e0966be3_overlay_issue_104"
         #)
         #pe = pefile.PE(control_file_pe)
         #overlay_offset = pe.get_overlay_data_start_offset()
@@ -695,7 +696,7 @@ class TestPEFile:
     def test_get_overlay_and_trimming(self):
         """Test method to retrieve overlay data and trim the PE."""
 
-        #control_file_pe = REGRESSION_TESTS_DIR / "0x90_with_overlay_data.exe"
+        #control_file_pe = REGRESSION_TESTS / "0x90_with_overlay_data.exe"
         #pe = pefile.PE(control_file_pe)
         #overlay_data = pe.get_overlay()
         #trimmed_data = pe.trim()
@@ -709,7 +710,7 @@ class TestPEFile:
         # Ensure the trim data is correct.
         #self.assertEqual(len(trimmed_data), 294912)
 
-        #control_file_pe = REGRESSION_TESTS_DIR / "0x90.exe"
+        #control_file_pe = REGRESSION_TESTS / "0x90.exe"
         #pe = pefile.PE(control_file_pe)
 
         # Ensure the overlay data is correct (should not be any in this case).
@@ -720,7 +721,7 @@ class TestPEFile:
         # Ensure the trim data is correct.
         #self.assertEqual(len(trimmed_data), 294912)
 
-        #control_file_pe = REGRESSION_TESTS_DIR / "sectionless.exe_corkami_issue_51"
+        #control_file_pe = REGRESSION_TESTS / "sectionless.exe_corkami_issue_51"
         #pe = pefile.PE(control_file_pe)
 
         # Ensure the overlay data is correct (should not be any in this case).
@@ -767,7 +768,7 @@ class TestPEFile:
         should result in an error message.
         """
 
-        control_file_pe = REGRESSION_TESTS_DIR / "fake_PE_no_read_permissions_issue_53"
+        control_file_pe = REGRESSION_TESTS / "fake_PE_no_read_permissions_issue_53"
         #with pytest.raises(exception=FileNotFoundError):
         #    pefile.PE(control_file_pe)
 
@@ -776,7 +777,7 @@ class TestPEFile:
 
         # A 32 bit driver that imports DbgPrint from ntoskrnl.exe.
         # This is the same file as test_driver.sys, from issue #322.
-        control_file_pe = POCS_TESTS_DIR / "driver.sys"
+        control_file_pe = POCS_TESTS / "driver.sys"
 
         pe_fast = pefile.PE(control_file_pe, fast_load=True)
         pe_full = pefile.PE(control_file_pe, fast_load=False)
@@ -786,7 +787,7 @@ class TestPEFile:
         assert pe_full.is_driver()
 
         # A 64 bit driver that imports from NTOSKRNL.exe in upper case
-        control_file_pe = LIEF_TESTS_DIR / "PE64_x86-64_atapi.sys"
+        control_file_pe = LIEF_TESTS / "PE64_x86-64_atapi.sys"
 
         pe_fast = pefile.PE(control_file_pe, fast_load=True)
         pe_full = pefile.PE(control_file_pe, fast_load=False)
@@ -794,7 +795,7 @@ class TestPEFile:
         assert pe_fast.is_driver()
         assert pe_full.is_driver()
 
-        pe = pefile.PE(REGRESSION_TESTS_DIR / "cmd.exe")
+        pe = pefile.PE(REGRESSION_TESTS / "cmd.exe")
         assert not pe.is_driver()
 
     def test_rebased_image(self):
@@ -802,13 +803,13 @@ class TestPEFile:
 
         # Take a known good file.
         #control_file = (
-        #    REGRESSION_TESTS_DIR / "pefile_unittest_data__resurrel_malware_rebased_0x400000"
+        #    REGRESSION_TESTS / "pefile_unittest_data__resurrel_malware_rebased_0x400000"
         #)
         #control_file_f = open(control_file, "rb")
         #control_file_data = control_file_f.read()
         #control_file_f.close()
 
-        #control_file_pe = REGRESSION_TESTS_DIR / "e05916.ex_"
+        #control_file_pe = REGRESSION_TESTS / "e05916.ex_"
         #pe = pefile.PE(control_file_pe)
         #rebased_data = pe.get_memory_mapped_image(ImageBase=0x400000)
 
@@ -818,7 +819,7 @@ class TestPEFile:
     def test_is_driver_and_is_exe_return_bool(self):
         """Test is_driver and is_exe return False, not set() or 0."""
 
-        pe = pefile.PE(REGRESSION_TESTS_DIR / "cmd.exe")
+        pe = pefile.PE(REGRESSION_TESTS / "cmd.exe")
         assert pe.is_driver() is False
 
         # Without IMAGE_FILE_EXECUTABLE_IMAGE
@@ -831,7 +832,7 @@ class TestPEFile:
         """Verify correct calculation of checksum."""
 
         # Take a known good file
-        control_file = REGRESSION_TESTS_DIR / "MSVBVM60.DLL"
+        control_file = REGRESSION_TESTS / "MSVBVM60.DLL"
         pe = pefile.PE(control_file)
 
         # Ensure the image's data checksum equals that in the optional header
@@ -839,20 +840,20 @@ class TestPEFile:
 
         # These three files only differ in the Subsystem field (1, 2 and 3),
         # and all of them carry the checksum of the first one.
-        pe = pefile.PE(POCS_TESTS_DIR / "multiss_drv.sys")
+        pe = pefile.PE(POCS_TESTS / "multiss_drv.sys")
         assert pe.verify_checksum()
 
-        pe = pefile.PE(POCS_TESTS_DIR / "multiss_gui.exe")
+        pe = pefile.PE(POCS_TESTS / "multiss_gui.exe")
         assert not pe.verify_checksum()
         assert pe.generate_checksum() == 9565
 
-        pe = pefile.PE(POCS_TESTS_DIR / "multiss_con.exe")
+        pe = pefile.PE(POCS_TESTS / "multiss_con.exe")
         assert not pe.verify_checksum()
         assert pe.generate_checksum() == 9566
 
         # This 97 byte file is truncated part way through its optional header;
         # the truncation occurs after the CheckSum field, permitting the check to still be possible
-        pe = pefile.PE(POCS_TESTS_DIR / "tinydrivXP.sys")
+        pe = pefile.PE(POCS_TESTS / "tinydrivXP.sys")
         assert pe.verify_checksum()
 
 
