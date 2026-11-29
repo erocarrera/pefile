@@ -111,7 +111,10 @@ class TestPEFile:
     def test_directory_entry_architecture_alias(self):
         """Keep the standalone directory alias regression from this repository."""
         assert pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_COPYRIGHT"] == 7
-        assert pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_ARCHITECTURE"] == pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_COPYRIGHT"]  # noqa: E501
+        assert (
+            pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_ARCHITECTURE"]
+            == pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_COPYRIGHT"]
+        )
 
     def test_get_rich_header_hash(self):
         """Verify the RICH_HEADER hashes."""
@@ -125,9 +128,16 @@ class TestPEFile:
 
         assert pe.get_rich_header_hash(algorithm="sha1") == "eb7981fdc928971ba400eea3db63ff9e5ec216b1"
 
-        assert pe.get_rich_header_hash(algorithm="sha256") == "5098ea0fb22f6a21b2806b3cc37d626c2e27593835e44967894636caad49e2d5"  # noqa: E501
+        assert (
+            pe.get_rich_header_hash(algorithm="sha256")
+            == "5098ea0fb22f6a21b2806b3cc37d626c2e27593835e44967894636caad49e2d5"
+        )
 
-        assert pe.get_rich_header_hash(algorithm="sha512") == "86044cd48106affa55f4ecf7e1a3c29ecb69fd147085987a2ca1b44aabb8e7040059570db34b87f56a8359c1847fd3dd406fcf1d0a53fd1981fe519f1b1ede80"  # noqa: E501
+        assert (
+            pe.get_rich_header_hash(algorithm="sha512")
+            == "86044cd48106affa55f4ecf7e1a3c29ecb69fd147085987a2ca1b44aabb8e704"
+               "0059570db34b87f56a8359c1847fd3dd406fcf1d0a53fd1981fe519f1b1ede80"
+        )
 
         with pytest.raises(Exception, match="Invalid hashing algorithm specified"):
             pe.get_rich_header_hash(algorithm="badalgo")
@@ -158,7 +168,10 @@ class TestPEFile:
 
         assert pefile.PE(REGRESSION_TESTS / "kernel32.dll").get_imphash() == "437d147ea3f4a34fff9ac2110441696a"
 
-        assert pefile.PE(REGRESSION_TESTS / "66c74e4c9dbd1d33b22f63cd0318b72dea88f9dbb4d36a3383d3da20b037d42e").get_imphash() == "a781de574e0567285ee1233bf6a57cc0"  # noqa: E501
+        assert (
+            pefile.PE(REGRESSION_TESTS / "66c74e4c9dbd1d33b22f63cd0318b72dea88f9dbb4d36a3383d3da20b037d42e").get_imphash()
+            == "a781de574e0567285ee1233bf6a57cc0"
+        )
 
         assert pefile.PE(REGRESSION_TESTS / "cmd.exe").get_imphash() == "d0058544e4588b1b2290b7f4d830eb0a"
 
@@ -169,7 +182,10 @@ class TestPEFile:
 
         assert pefile.PE(REGRESSION_TESTS / "kernel32.dll").get_exphash() == "247dcd1aa98526819ecf3c09cb12ad83"
 
-        assert pefile.PE(REGRESSION_TESTS / "66c74e4c9dbd1d33b22f63cd0318b72dea88f9dbb4d36a3383d3da20b037d42e").get_exphash() == "1f00d8a63daedf9970feb050bad38030"  # noqa: E501
+        assert (
+            pefile.PE(REGRESSION_TESTS / "66c74e4c9dbd1d33b22f63cd0318b72dea88f9dbb4d36a3383d3da20b037d42e").get_exphash()
+            == "1f00d8a63daedf9970feb050bad38030"
+        )
 
         assert pefile.PE(REGRESSION_TESTS / "cmd.exe").get_exphash() == ""
 
@@ -394,8 +410,8 @@ class TestPEFile:
 
         va = pe.sections[0].VirtualAddress
         assert image[va:va + raw_size] == b"\xcc" * raw_size, "raw section content must be preserved"
-        assert image[va + raw_size:va + vsize] == b"\x00" * (vsize - raw_size), "BSS region (VirtualSize - SizeOfRawData) must be zero-padded"  # noqa: E501
-
+        bss_region = image[va + raw_size:va + vsize]
+        assert bss_region == b"\x00" * (vsize - raw_size), "BSS region (VirtualSize - SizeOfRawData) must be zero-padded"
 
     def test_section_get_data_before_raw_data_start_returns_empty(self):
         """Requests for addresses below the section's raw data must not wrap.
