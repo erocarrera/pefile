@@ -134,8 +134,6 @@ ignore = [
     "PLW0642",  # self-or-cls-assignment
     "PLW2901",  # redefined-loop-name
     "PT028",    # pytest-parameter-with-default-argument
-    "PTH110",   # os-path-exists
-    "PTH116",   # os-stat
     "PTH123",   # builtin-open
     "RET503",   # implicit-return
     "RET505",   # superfluous-else-return
