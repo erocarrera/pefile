@@ -140,7 +140,6 @@ ignore = [
     "RET503",   # implicit-return
     "RET505",   # superfluous-else-return
     "RUF012",   # mutable-class-default
-    "RUF015",   # unnecessary-iterable-allocation-for-first-element
     "S101",     # assert
     "S310",     # suspicious-url-open-usage
     "S324",     # hashlib-insecure-hash-function
