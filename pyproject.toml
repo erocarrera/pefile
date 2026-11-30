@@ -96,7 +96,6 @@ ignore = [
     "ARG002",   # unused-method-argument
     "B007",     # unused-loop-control-variable
     "B008",     # function-call-in-default-argument
-    "B017",     # assert-raises-exception
     "B904",     # raise-without-from-inside-except
     "BLE001",   # blind-except
     "C901",     # complex-structure
@@ -143,7 +142,6 @@ ignore = [
     "SIM102",   # collapsible-if
     "SIM108",   # if-else-block-instead-of-if-exp
     "SIM115",   # open-file-with-context-handler
-    "SIM117",   # multiple-with-statements
     "T201",     # print
     "TD002",    # missing-todo-author
     "TD003",    # missing-todo-link
