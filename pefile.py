@@ -2224,11 +2224,10 @@ class PrologEpilogOpEpilogMarker(PrologEpilogOp):
                     "B:4,OffsetHigh",
                 ),
             )
-        else:
-            return (
-                "UNWIND_CODE_EPILOG",
-                ("B,OffsetLow", "B:4,UnwindOp", "B:4,OffsetHigh"),
-            )
+        return (
+            "UNWIND_CODE_EPILOG",
+            ("B,OffsetLow", "B:4,UnwindOp", "B:4,OffsetHigh"),
+        )
 
     def length_in_code_structures(self, unw_code, unw_info):
         return (
@@ -3740,8 +3739,7 @@ class PE:
             return (
                 offset + self.sections[0].sizeof() * self.FILE_HEADER.NumberOfSections
             )
-        else:
-            return offset
+        return offset
 
     def parse_data_directories(
         self, directories=None, forwarded_exports_only=False, import_dllnames_only=False
@@ -5822,11 +5820,11 @@ class PE:
 
         if algorithm == "md5":
             return md5(self.RICH_HEADER.clear_data).hexdigest()
-        elif algorithm == "sha1":
+        if algorithm == "sha1":
             return sha1(self.RICH_HEADER.clear_data).hexdigest()
-        elif algorithm == "sha256":
+        if algorithm == "sha256":
             return sha256(self.RICH_HEADER.clear_data).hexdigest()
-        elif algorithm == "sha512":
+        if algorithm == "sha512":
             return sha512(self.RICH_HEADER.clear_data).hexdigest()
 
         raise Exception("Invalid hashing algorithm specified")
@@ -6460,8 +6458,7 @@ class PE:
                     # hence the RVA needs to be resolved to a raw offset
                     return offset
                 return None
-            else:
-                return offset
+            return offset
         return s.get_rva_from_offset(offset)
 
     def get_offset_from_rva(self, rva):

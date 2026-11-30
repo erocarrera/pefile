@@ -136,7 +136,6 @@ ignore = [
     "PT028",    # pytest-parameter-with-default-argument
     "PTH123",   # builtin-open
     "RET503",   # implicit-return
-    "RET505",   # superfluous-else-return
     "RUF012",   # mutable-class-default
     "S101",     # assert
     "S310",     # suspicious-url-open-usage
