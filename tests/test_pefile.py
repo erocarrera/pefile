@@ -9,6 +9,7 @@ from pathlib import Path, PurePath
 import pytest
 
 import pefile
+from tests import _create_low_alignment_pe
 
 # do not truncate outputs
 pefile.MAX_SECTIONS = 128000
@@ -653,7 +654,7 @@ class TestPEFile:
         # boundary. Resource-only DLLs can have e.g. PointerToRawData 0x160 with
         # VirtualAddress 0x1a0; rounding 0x160 down to 0 sent RVA->offset lookups
         # into the MZ header, so the resource directory failed to parse.
-        pe = pefile.PE(data=_low_alignment_resource_pe())
+        pe = pefile.PE(data=_create_low_alignment_pe())
         assert pe.get_offset_from_rva(416) == 352
         assert hasattr(pe, "DIRECTORY_ENTRY_RESOURCE")
         assert [e.id for e in pe.DIRECTORY_ENTRY_RESOURCE.entries] == [3]
@@ -664,7 +665,7 @@ class TestPEFile:
         # down to a sector boundary. Rounding dropped the padding between the
         # section table (ends at 0x160) and the first section's raw data.
         ptr_raw = 0x170
-        data = _low_alignment_resource_pe(ptr_raw)
+        data = _create_low_alignment_pe(ptr_raw)
         pe = pefile.PE(data=data)
         assert len(pe.header) == ptr_raw
         assert pe.header == data[:ptr_raw]
@@ -674,7 +675,7 @@ class TestPEFile:
         # PointerToRawData (0x160), not to that value rounded down to a sector
         # boundary (0), which overwrote the MZ header. The trailing bytes keep
         # the section inside the range merge_modified_section_data() writes.
-        data = _low_alignment_resource_pe() + b"\x00" * 0x10
+        data = _create_low_alignment_pe() + b"\x00" * 0x10
         pe = pefile.PE(data=data)
         pe.merge_modified_section_data()
         assert bytes(pe.__data__) == data
@@ -875,49 +876,6 @@ class TestPEFile:
         # the truncation occurs after the CheckSum field, permitting the check to still be possible
         pe = pefile.PE(POCS_TESTS_DIR / "tinydrivXP.sys")
         assert pe.verify_checksum()
-
-
-def _low_alignment_resource_pe(ptr_raw=0x160):
-    """Minimal PE32 with SectionAlignment == FileAlignment == 0x10 and a single
-    .rsrc section whose PointerToRawData (0x160) differs from its VirtualAddress
-    (0x1a0), mirroring the resource-only DLL reported in issue #465.
-
-    The section table ends at 0x160; a larger ptr_raw leaves zero padding
-    between the section table and the section's raw data.
-    """
-    va = 0x1A0
-
-    # resource tree, offsets relative to the start of .rsrc (RVA 0x1a0)
-    res = b""
-    res += struct.pack("<IIHHHH", 0, 0, 0, 0, 0, 1)  # type dir, one id entry
-    res += struct.pack("<II", 3, 0x80000000 | 0x18)  # type 3 -> name dir
-    res += struct.pack("<IIHHHH", 0, 0, 0, 0, 0, 1)  # name dir
-    res += struct.pack("<II", 1, 0x80000000 | 0x30)  # name 1 -> lang dir
-    res += struct.pack("<IIHHHH", 0, 0, 0, 0, 0, 1)  # lang dir
-    res += struct.pack("<II", 0x409, 0x48)           # lang -> data entry
-    res += struct.pack("<IIII", va + 0x58, 4, 0, 0)  # data entry
-    res += b"TEST"
-
-    dos = b"MZ" + b"\x00" * 0x3A + struct.pack("<I", 0x40)
-    coff = struct.pack("<HHIIIHH", 0x14C, 1, 0, 0, 0, 0xE0, 0x2102)
-    size_of_image = (va + len(res) + 0xF) & ~0xF
-    opt = struct.pack("<HBBIIIIII", 0x10B, 0, 0, 0, 0, 0, 0, 0, 0)
-    opt += struct.pack("<III", 0x400000, 0x10, 0x10)
-    opt += struct.pack("<HHHHHH", 4, 0, 0, 0, 4, 0)
-    opt += struct.pack("<I", 0)
-    opt += struct.pack("<II", size_of_image, ptr_raw)
-    opt += struct.pack("<IHH", 0, 2, 0)
-    opt += struct.pack("<IIII", 0, 0, 0, 0)
-    opt += struct.pack("<II", 0, 16)
-    dirs = [(0, 0)] * 16
-    dirs[2] = (va, len(res))  # resource directory
-    for rva, sz in dirs:
-        opt += struct.pack("<II", rva, sz)
-    section = struct.pack(
-        "<8sIIIIIIHHI", b".rsrc\x00\x00\x00", len(res), va, len(res), ptr_raw, 0, 0, 0, 0, 0x40000040
-    )
-    headers = dos + b"PE\x00\x00" + coff + opt + section
-    return headers.ljust(ptr_raw, b"\x00") + res
 
 
 def _create_pe(virtual_size, size_of_raw_data):
