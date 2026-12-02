@@ -855,6 +855,22 @@ class TestPEFile:
         pe = pefile.PE(POCS_TESTS_DIR / "tinydrivXP.sys")
         assert pe.verify_checksum()
 
+    def test_write_same_file_after_field_update(self, tmp_path):
+        """Issue #271: Writing back to the same file-backed PE after updating
+        header fields must close the underlying mmap before reopening for write.
+        """
+        target = tmp_path / "sample.exe"
+        target.write_bytes(_create_pe(0x100, 0x200))
+
+        pe = pefile.PE(target)
+        pe.FILE_HEADER.TimeDateStamp = 0x12345678
+        pe.write(filename=target)
+        pe.close()
+
+        reloaded = pefile.PE(target)
+        assert reloaded.FILE_HEADER.TimeDateStamp == 0x12345678
+        reloaded.close()
+
 
 def _low_alignment_resource_pe():
     """Minimal PE32 with SectionAlignment == FileAlignment == 0x10 and a single
