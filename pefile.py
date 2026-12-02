@@ -6644,6 +6644,7 @@ class PE:
                     if (
                         debug_entry.struct.Type
                         == DEBUG_TYPE["IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS"]
+                        and debug_entry.entry is not None
                     ):
                         for flag in sorted(ex_dll_characteristics_flags):
                             if getattr(debug_entry.entry, flag[0]):
