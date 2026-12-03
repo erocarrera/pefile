@@ -287,14 +287,10 @@ class SignatureDatabase:
             if None in list(match.values()):
                 # idx represents how deep we are in the tree
                 # names = [idx + depth]
-                names = []
-
                 # For each of the item pairs we check
                 # if it has an element other than None,
                 # if not then we have an exact signature
-                for item in match.items():
-                    if item[1] is None:
-                        names.append(item[0])
+                names = [name for name, value in match.items() if value is None]
                 matched_names.append(names)
 
             # If a wildcard is found keep scanning the signature ignoring the byte

@@ -122,8 +122,6 @@ ignore = [
     "N802",     # invalid-function-name
     "N803",     # invalid-argument-name
     "N806",     # non-lowercase-variable-in-function
-    "PERF401",  # manual-list-comprehension
-    "PERF402",  # manual-list-copy
     "PLR0911",  # too-many-return-statements
     "PLR0912",  # too-many-branches
     "PLR0913",  # too-many-arguments
