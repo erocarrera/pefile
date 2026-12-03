@@ -6385,8 +6385,9 @@ class PE:
                             and hasattr(resource_id.directory, "strings")
                             and resource_id.directory.strings
                         ):
-                            for res_string in resource_id.directory.strings.values():
-                                resources_strings.append(res_string)
+                            resources_strings.extend(
+                                resource_id.directory.strings.values()
+                            )
 
         return resources_strings
 
@@ -6609,10 +6610,11 @@ class PE:
         image_flags = retrieve_flags(IMAGE_CHARACTERISTICS, "IMAGE_FILE_")
 
         dump.add("Flags: ")
-        flags = []
-        for flag in sorted(image_flags):
-            if getattr(self.FILE_HEADER, flag[0]):
-                flags.append(flag[0])
+        flags = [
+            flag[0]
+            for flag in sorted(image_flags)
+            if getattr(self.FILE_HEADER, flag[0])
+        ]
         dump.add_line(", ".join(flags))
         dump.add_newline()
 
