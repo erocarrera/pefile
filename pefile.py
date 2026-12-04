@@ -3003,8 +3003,48 @@ class PE:
             self.__data__.close()
             del self.__data__
 
+    def _break_cycles(self):
+        """Clear back-references to this PE instance so closed instances are
+        reclaimed immediately without waiting for cyclic garbage collection.
+        """
+        for section in getattr(self, "sections", ()):
+            section.pe = None
+        for structure in getattr(self, "__structures__", ()):
+            if hasattr(structure, "pe"):
+                structure.pe = None
+        self._get_section_by_rva_last_used = None
+
+        for attr in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT"):
+            for desc in getattr(self, attr, ()):
+                for imp in getattr(desc, "imports", None) or ():
+                    imp.pe = None
+
+        export_dir = getattr(self, "DIRECTORY_ENTRY_EXPORT", None)
+        if export_dir is not None:
+            for symbol in getattr(export_dir, "symbols", None) or ():
+                symbol.pe = None
+
+        resource_dir = getattr(self, "DIRECTORY_ENTRY_RESOURCE", None)
+        if resource_dir is not None:
+            stack = [resource_dir]
+            seen = set()
+            while stack:
+                node = stack.pop()
+                node_id = id(node)
+                if node_id in seen:
+                    continue
+                seen.add(node_id)
+                for entry in getattr(node, "entries", None) or ():
+                    name = getattr(entry, "name", None)
+                    if isinstance(name, UnicodeStringWrapperPostProcessor):
+                        name.pe = None
+                    sub_dir = getattr(entry, "directory", None)
+                    if sub_dir is not None:
+                        stack.append(sub_dir)
+
     def close(self):
         self._close_data()
+        self._break_cycles()
 
     def __unpack_data__(self, format, data, file_offset):
         """Apply structure format to raw data.
