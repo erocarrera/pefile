@@ -23,8 +23,8 @@ jobs:
           - "3.12"
           - "3.13"
           - "3.14"
-          - "3.14t"
           - "3.15"
+          - "3.14t"
           - "3.15t"
           - "pypy3.10"
         include:
@@ -38,8 +38,12 @@ jobs:
             tox-env: py313
           - python-version: "3.14"
             tox-env: py314
+          - python-version: "3.15"
+            tox-env: py315
           - python-version: "3.14t"
             tox-env: py314t
+          - python-version: "3.15t"
+            tox-env: py315t
           - python-version: "pypy3.10"
             tox-env: pypy310
           - os: ubuntu-latest
