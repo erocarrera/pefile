@@ -5,6 +5,75 @@ import struct
 from binascii import unhexlify
 
 
+def _create_pe(virtual_size, size_of_raw_data):
+    """Build a minimal PE32 with one section whose VirtualSize and SizeOfRawData differ.
+
+    Reused by tests that need a synthetic PE with controlled section sizes.
+    """
+
+    dos_header = bytearray(64)
+    dos_header[0:2] = b"MZ"
+    dos_header[60:64] = struct.pack("<I", 64)
+
+    file_header = (
+        struct.pack("<H", 0x014C)  # Machine = I386
+        + struct.pack("<H", 1)  # NumberOfSections
+        + struct.pack("<I", 0)  # TimeDateStamp
+        + struct.pack("<I", 0)  # PointerToSymbolTable
+        + struct.pack("<I", 0)  # NumberOfSymbols
+        + struct.pack("<H", 0xE0)  # SizeOfOptionalHeader
+        + struct.pack("<H", 0x0102)  # Characteristics
+    )
+
+    section_alignment = 0x1000
+    pointer_to_raw_data = 0x400  # section data starts at file offset 0x400
+    va = 0x1000  # section virtual address
+    size_of_image = va + max(virtual_size, size_of_raw_data)
+    size_of_image = (size_of_image + section_alignment - 1) & ~(section_alignment - 1)
+
+    opt_header = (
+        struct.pack("<H", 0x010B)  # Magic PE32
+        + struct.pack("<BB", 14, 0)  # LinkerVersion
+        + struct.pack("<I", size_of_raw_data)  # SizeOfCode
+        + struct.pack("<II", 0, 0)  # SizeOfInitializedData, SizeOfUninitializedData
+        + struct.pack("<I", va)  # AddressOfEntryPoint
+        + struct.pack("<II", va, 0)  # BaseOfCode, BaseOfData
+        + struct.pack("<I", 0x400000)  # ImageBase
+        + struct.pack("<II", section_alignment, 0x200)  # FileAlignment
+        + struct.pack("<HHHHHH", 6, 0, 0, 0, 6, 0)  # OS/Image/Subsystem versions
+        + struct.pack("<I", 0)  # Win32VersionValue
+        + struct.pack("<I", size_of_image)  # SizeOfImage
+        + struct.pack("<I", 0x200)  # SizeOfHeaders (headers rounded up to FileAlignment)
+        + struct.pack("<I", 0)  # CheckSum
+        + struct.pack("<H", 2)  # Subsystem GUI
+        + struct.pack("<H", 0x8100)  # DllCharacteristics
+        + struct.pack("<IIII", 0x100000, 0x1000, 0x100000, 0x1000)
+        + struct.pack("<II", 0, 16)  # LoaderFlags, NumberOfRvaAndSizes
+        + b"\x00" * 128  # DataDirectory (16 entries, all zero)
+    )
+    assert len(opt_header) == 0xE0
+
+    section_header = (
+        b".text\x00\x00\x00"  # Name
+        + struct.pack("<I", virtual_size)  # VirtualSize
+        + struct.pack("<I", va)  # VirtualAddress
+        + struct.pack("<I", size_of_raw_data)  # SizeOfRawData
+        + struct.pack("<I", pointer_to_raw_data)  # PointerToRawData
+        + struct.pack("<IIHHI", 0, 0, 0, 0, 0x60000020)
+        # PointerToRelocations, PointerToLinenumbers,
+        # NumberOfRelocations, NumberOfLinenumbers, Characteristics
+    )
+
+    headers = (
+        bytes(dos_header) + b"PE\x00\x00" + file_header + opt_header + section_header
+    )
+    headers = headers.ljust(pointer_to_raw_data, b"\x00")
+
+    # Fill raw section data with a sentinel byte so leakage is obvious
+    section_data = b"\xCC" * size_of_raw_data
+    return bytes(headers) + section_data
+
+
 def _create_low_alignment_pe(ptr_raw=0x160):
     """Minimal PE32 with SectionAlignment == FileAlignment == 0x10 and a single
     .rsrc section whose PointerToRawData (0x160) differs from its VirtualAddress
