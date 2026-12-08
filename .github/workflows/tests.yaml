@@ -109,7 +109,7 @@ jobs:
 
       - name: "Run tox for ${{ matrix.python-version }}"
         run: |
-          python -m tox -e ${{ matrix.tox-env }}
+          python -m tox -e ${{ matrix.coverage && 'coverage-collector' || matrix.tox-env }}
 
       - if: ${{matrix.coverage}}
         name: "Upload coverage data"
