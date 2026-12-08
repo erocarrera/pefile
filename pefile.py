@@ -3338,27 +3338,6 @@ class PE:
 
         offset = self.parse_sections(sections_offset, max_offset)
 
-        # There could be a problem if there are no raw data sections
-        # greater than 0
-        # fc91013eb72529da005110a3403541b6 example
-        # Should this throw an exception in the minimum header offset
-        # can't be found?
-        rawDataPointers = [
-            self.adjust_PointerToRawData(s.PointerToRawData)
-            for s in self.sections
-            if s.PointerToRawData > 0
-        ]
-
-        if len(rawDataPointers) > 0:
-            lowest_section_offset = min(rawDataPointers)
-        else:
-            lowest_section_offset = None
-
-        if not lowest_section_offset or lowest_section_offset < offset:
-            self.header = self.__data__[:offset]
-        else:
-            self.header = self.__data__[:lowest_section_offset]
-
         # Check whether the entry point lies within a section
         if (
             self.get_section_by_rva(self.OPTIONAL_HEADER.AddressOfEntryPoint)
@@ -3704,6 +3683,36 @@ class PE:
             else:
                 section.next_section_virtual_address = self.sections[idx + 1].VirtualAddress
 
+        if self.FILE_HEADER.NumberOfSections > 0 and self.sections:
+            end_offset = (
+                offset + self.sections[0].sizeof() * self.FILE_HEADER.NumberOfSections
+            )
+        else:
+            end_offset = offset
+
+        # Initialize self.header before checking sections with is_driver(),
+        # as is_driver() parses imports and get_data() may read self.header.
+        # There could be a problem if there are no raw data sections
+        # greater than 0
+        # fc91013eb72529da005110a3403541b6 example
+        # Should this throw an exception in the minimum header offset
+        # can't be found?
+        rawDataPointers = [
+            self.adjust_PointerToRawData(s.PointerToRawData)
+            for s in self.sections
+            if s.PointerToRawData > 0
+        ]
+
+        if len(rawDataPointers) > 0:
+            lowest_section_offset = min(rawDataPointers)
+        else:
+            lowest_section_offset = None
+
+        if not lowest_section_offset or lowest_section_offset < end_offset:
+            self.header = self.__data__[:end_offset]
+        else:
+            self.header = self.__data__[:lowest_section_offset]
+
         for section in self.sections:
             if (
                 getattr(section, "IMAGE_SCN_MEM_WRITE", False)
@@ -3720,11 +3729,7 @@ class PE:
                         "This might indicate a packed executable."
                     )
 
-        if self.FILE_HEADER.NumberOfSections > 0 and self.sections:
-            return (
-                offset + self.sections[0].sizeof() * self.FILE_HEADER.NumberOfSections
-            )
-        return offset
+        return end_offset
 
     def parse_data_directories(
         self, directories=None, forwarded_exports_only=False, import_dllnames_only=False

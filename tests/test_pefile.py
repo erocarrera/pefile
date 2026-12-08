@@ -761,6 +761,27 @@ class TestPEFile:
         pe.merge_modified_section_data()
         assert bytes(pe.__data__) == data
 
+    def test_page_section_with_header_import_rva(self):
+        """Issue #273: PAGE section with write+execute flags triggers is_driver()
+        during parse_sections() before PE.header was assigned.
+        """
+        data = bytearray(_create_pe(0x100, 0x200))
+        # Set IMAGE_DIRECTORY_ENTRY_IMPORT (index 1) VirtualAddress to an RVA
+        # in the header (outside any section) so get_data() reads self.header.
+        opt_offset = 64 + 4 + 20
+        import_dir_offset = opt_offset + 0x60 + 8
+        struct.pack_into("<II", data, import_dir_offset, 0x10, 0x28)
+
+        # Rename the first section to PAGE with MEM_WRITE | MEM_EXECUTE.
+        section_offset = opt_offset + 0xE0
+        data[section_offset : section_offset + 8] = b"PAGE\x00\x00\x00\x00"
+        struct.pack_into("<I", data, section_offset + 36, 0xE0000020)
+
+        pe = pefile.PE(data=bytes(data), fast_load=True)
+        assert hasattr(pe, "header")
+        assert pe.sections[0].Name.rstrip(b"\x00") == b"PAGE"
+        pe.close()
+
     def test_VS_VERSIONINFO_dword_aligment(self):
         # Fixed a bug in pefile < 1.2.10-96. Fixed in revision 96:
         # http://code.google.com/p/pefile/source/detail?r=96
