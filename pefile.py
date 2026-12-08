@@ -15,6 +15,7 @@ gracefully.
 
 Copyright (c) 2005-2024 Ero Carrera <ero.carrera@gmail.com>
 """
+from __future__ import annotations
 
 __author__ = "Ero Carrera"
 __version__ = "2024.8.26"
@@ -34,7 +35,6 @@ from collections import Counter, defaultdict
 from functools import lru_cache, wraps
 from hashlib import md5, sha1, sha256, sha512
 from pathlib import Path
-from typing import Union
 
 import ordlookup
 
@@ -2335,7 +2335,7 @@ allowed_function_name = (
 
 @lru_cache(maxsize=2048)
 def is_valid_function_name(
-    s: Union[str, bytes, bytearray],  # noqa: UP007
+    s: str | bytes | bytearray,
     relax_allowed_characters: bool = False
 ) -> bool:
     """MangleChars = "$:?([.)]"        // watcom
@@ -3408,10 +3408,10 @@ class PE:
         if rich_index == -1:
             return None
 
-        if sys.version_info >= (3, 10):  # noqa: UP036
+        if sys.version_info >= (3, 10):
             sub = bytes(x ^ y for x, y in zip(b"DanS", self.__data__[rich_index + 4 : rich_index + 8], strict=True))
         else:
-            sub = bytes(x ^ y for x, y in zip(b"DanS", self.__data__[rich_index + 4 : rich_index + 8]))  # noqa: B905
+            sub = bytes(x ^ y for x, y in zip(b"DanS", self.__data__[rich_index + 4 : rich_index + 8]))
 
         dans_index = self.__data__.find(
             sub,
@@ -6947,12 +6947,13 @@ class PE:
             for base_reloc in self.DIRECTORY_ENTRY_BASERELOC:
                 dump.add_lines(base_reloc.struct.dump())
                 for reloc in base_reloc.entries:
-                    try:
+                    relocation_type = RELOCATION_TYPE.get(reloc.type)
+                    if relocation_type is not None:
                         dump.add_line(
-                            f"{reloc.rva:08X}h {RELOCATION_TYPE[reloc.type][16:]}",
+                            f"{reloc.rva:08X}h {relocation_type[16:]}",
                             4,
                         )
-                    except KeyError:
+                    else:
                         dump.add_line(
                             f"0x{reloc.rva:08X} 0x{reloc.type:x}(Unknown)", 4
                         )
