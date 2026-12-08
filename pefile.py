@@ -3629,8 +3629,7 @@ class PE:
                 break
             if not section_data:
                 self.__warnings.append(
-                    f"Invalid section {i}. No data in the file (is this corkami's "
-                    "virtsectblXP?)."
+                    f"Invalid section {i}. No data in the file (is this corkami's virtsectblXP?)."
                 )
                 break
             section.__unpack__(section_data)
@@ -3642,9 +3641,7 @@ class PE:
                     f"Error parsing section {i}. SizeOfRawData is larger than file."
                 )
 
-            if self.adjust_PointerToRawData(section.PointerToRawData) > len(
-                self.__data__
-            ):
+            if self.adjust_PointerToRawData(section.PointerToRawData) > len( self.__data__):
                 simultaneous_errors += 1
                 self.__warnings.append(
                     f"Error parsing section {i}. PointerToRawData points beyond "
@@ -3700,14 +3697,12 @@ class PE:
         # Sort the sections by their VirtualAddress and add a field to each of them
         # with the VirtualAddress of the next section. This will allow to check
         # for potentially overlapping sections in badly constructed PEs.
-        self.sections.sort(key=lambda a: a.VirtualAddress)
+        self.sections.sort(key=lambda section: section.VirtualAddress)
         for idx, section in enumerate(self.sections):
             if idx == len(self.sections) - 1:
                 section.next_section_virtual_address = None
             else:
-                section.next_section_virtual_address = self.sections[
-                    idx + 1
-                ].VirtualAddress
+                section.next_section_virtual_address = self.sections[idx + 1].VirtualAddress
 
         for section in self.sections:
             if (
