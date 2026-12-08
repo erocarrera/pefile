@@ -1,15 +1,20 @@
+from __future__ import annotations
+
 import difflib
 import os
 import struct
 import sys
-from collections.abc import Iterable
 from hashlib import sha256
 from pathlib import Path, PurePath
+from typing import TYPE_CHECKING
 
 import pytest
 
 import pefile
 from tests import _create_low_alignment_pe, _create_pe
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 # do not truncate outputs
 pefile.MAX_SECTIONS = 128000

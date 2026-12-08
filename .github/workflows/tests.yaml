@@ -33,7 +33,7 @@ jobs:
       - name: Run Ruff
         run: |
           echo `ruff --version`
-          ruff check . --exit-zero
+          ruff check .
 
   tests:
     name: "Python ${{ matrix.python-version }} on ${{ matrix.os }}"
