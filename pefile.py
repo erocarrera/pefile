@@ -41,42 +41,6 @@ import ordlookup
 codecs.register_error("backslashreplace_", codecs.lookup_error("backslashreplace"))
 
 
-# lru_cache with a shallow copy of the objects returned (list, dict, ...).
-# We don't use copy.deepcopy as it's _really_ slow, and for the data we retrieve
-# copy.copy is sufficient.
-# https://stackoverflow.com/questions/54909357
-def lru_cache_copy(maxsize=128, typed=False):
-    def decorator(f):
-        cached_function = lru_cache(maxsize, typed)(f)
-
-        @wraps(f)
-        def wrapper(*args, **kwargs):
-            return copy.copy(cached_function(*args, **kwargs))
-        return wrapper
-
-    return decorator
-
-
-@lru_cache(maxsize=2048)
-def cache_adjust_SectionAlignment(val, section_alignment, file_alignment):
-    if section_alignment < 0x1000:  # page size
-        section_alignment = file_alignment
-
-    # 0x200 is the minimum valid FileAlignment according to the documentation
-    # although ntoskrnl.exe has an alignment of 0x80 in some Windows versions
-    #
-    # if section_alignment < 0x80:
-    #    section_alignment = 0x80
-
-    if section_alignment and val % section_alignment:
-        return (val // section_alignment) * section_alignment
-    return val
-
-
-def count_zeroes(data):
-    return data.count(0)
-
-
 fast_load = False
 
 # This will set a maximum length of a string to be retrieved from the file.
@@ -715,6 +679,26 @@ def set_flags(obj, flag_field, flags):
             obj.__dict__[flag] = True
         else:
             obj.__dict__[flag] = False
+
+
+# lru_cache with a shallow copy of the objects returned (list, dict, ...).
+# We don't use copy.deepcopy as it's _really_ slow, and for the data we retrieve
+# copy.copy is sufficient.
+# https://stackoverflow.com/questions/54909357
+def lru_cache_copy(maxsize=128, typed=False):
+    def decorator(f):
+        cached_function = lru_cache(maxsize, typed)(f)
+
+        @wraps(f)
+        def wrapper(*args, **kwargs):
+            return copy.copy(cached_function(*args, **kwargs))
+        return wrapper
+
+    return decorator
+
+
+def count_zeroes(data):
+    return data.count(0)
 
 
 def power_of_two(val):
@@ -2354,6 +2338,22 @@ def is_valid_function_name(
         and isinstance(s, (str, bytes, bytearray))
         and all(c in (allowed_function_name + allowed_extra) for c in set(s))
     )
+
+
+@lru_cache(maxsize=2048)
+def cache_adjust_SectionAlignment(val, section_alignment, file_alignment):
+    if section_alignment < 0x1000:  # page size
+        section_alignment = file_alignment
+
+    # 0x200 is the minimum valid FileAlignment according to the documentation
+    # although ntoskrnl.exe has an alignment of 0x80 in some Windows versions
+    #
+    # if section_alignment < 0x80:
+    #    section_alignment = 0x80
+
+    if section_alignment and val % section_alignment:
+        return (val // section_alignment) * section_alignment
+    return val
 
 
 class PE:
