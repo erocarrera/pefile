@@ -1292,21 +1292,25 @@ class SectionStructure(Structure):
         """Get the MD5 hex-digest of the section's data."""
         if md5 is not None:
             return md5(self.get_data()).hexdigest()
+        return None
 
     def get_hash_sha1(self):
         """Get the SHA-1 hex-digest of the section's data."""
         if sha1 is not None:
             return sha1(self.get_data()).hexdigest()
+        return None
 
     def get_hash_sha256(self):
         """Get the SHA-256 hex-digest of the section's data."""
         if sha256 is not None:
             return sha256(self.get_data()).hexdigest()
+        return None
 
     def get_hash_sha512(self):
         """Get the SHA-512 hex-digest of the section's data."""
         if sha512 is not None:
             return sha512(self.get_data()).hexdigest()
+        return None
 
     @staticmethod
     def entropy_H(data):
@@ -3562,6 +3566,7 @@ class PE:
 
         with open(filename, "wb+") as f:
             f.write(new_file_data)
+        return None
 
     def parse_sections(self, offset, max_offset=0x10000000):
         """Fetch the PE file sections.
