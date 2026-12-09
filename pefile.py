@@ -858,9 +858,9 @@ STRUCT_SIZEOF_TYPES = {
     "I": 4,
     "l": 4,
     "L": 4,
-    "f": 4,
     "q": 8,
     "Q": 8,
+    "f": 4,
     "d": 8,
     "s": 1,
 }
@@ -3692,19 +3692,17 @@ class PE:
 
         # Initialize self.header before checking sections with is_driver(),
         # as is_driver() parses imports and get_data() may read self.header.
-        # There could be a problem if there are no raw data sections
-        # greater than 0
+        # There could be a problem if there are no raw data sections greater than 0.
         # fc91013eb72529da005110a3403541b6 example
-        # Should this throw an exception in the minimum header offset
-        # can't be found?
-        rawDataPointers = [
-            self.adjust_PointerToRawData(s.PointerToRawData)
-            for s in self.sections
-            if s.PointerToRawData > 0
+        # Should this throw an exception if the minimum header offset can't be found?
+        raw_data_pointers = [
+            self.adjust_PointerToRawData(section.PointerToRawData)
+            for section in self.sections
+            if section.PointerToRawData > 0
         ]
 
-        if len(rawDataPointers) > 0:
-            lowest_section_offset = min(rawDataPointers)
+        if len(raw_data_pointers) > 0:
+            lowest_section_offset = min(raw_data_pointers)
         else:
             lowest_section_offset = None
 
@@ -7316,6 +7314,52 @@ class PE:
         return self.set_bytes_at_offset(offset, self.get_data_from_dword(dword))
 
     ##
+    # Set bytes
+    ##
+
+    def set_bytes_at_rva(self, rva, data):
+        """Overwrite, with the given string, the bytes at the file offset corresponding
+        to the given RVA.
+
+        Return True if successful, False otherwise. It can fail if the
+        offset is outside the file's boundaries.
+        """
+
+        if not isinstance(data, bytes):
+            raise TypeError("data should be of type: bytes")
+
+        offset = self.get_physical_by_rva(rva)
+        if not offset:
+            return False
+
+        return self.set_bytes_at_offset(offset, data)
+
+    def set_bytes_at_offset(self, offset, data):
+        """Overwrite the bytes at the given file offset with the given string.
+
+        Return True if successful, False otherwise. It can fail if the
+        offset is outside the file's boundaries.
+        """
+
+        if not isinstance(data, bytes):
+            raise TypeError("data should be of type: bytes")
+
+        if 0 <= offset < len(self.__data__):
+            self.set_data_bytes(offset, data)
+        else:
+            return False
+
+        return True
+
+    def set_data_bytes(self, offset: int, data: bytes):
+        if not isinstance(self.__data__, bytearray):
+            new_data = bytearray(self.__data__)
+            self._close_data()
+            self.__data__ = new_data
+
+        self.__data__[offset : offset + len(data)] = data
+
+    ##
     # Word get / set
     ##
 
@@ -7418,52 +7462,6 @@ class PE:
     def set_qword_at_offset(self, offset, qword):
         """Set the quad-word value at the given file offset."""
         return self.set_bytes_at_offset(offset, self.get_data_from_qword(qword))
-
-    ##
-    # Set bytes
-    ##
-
-    def set_bytes_at_rva(self, rva, data):
-        """Overwrite, with the given string, the bytes at the file offset corresponding
-        to the given RVA.
-
-        Return True if successful, False otherwise. It can fail if the
-        offset is outside the file's boundaries.
-        """
-
-        if not isinstance(data, bytes):
-            raise TypeError("data should be of type: bytes")
-
-        offset = self.get_physical_by_rva(rva)
-        if not offset:
-            return False
-
-        return self.set_bytes_at_offset(offset, data)
-
-    def set_bytes_at_offset(self, offset, data):
-        """Overwrite the bytes at the given file offset with the given string.
-
-        Return True if successful, False otherwise. It can fail if the
-        offset is outside the file's boundaries.
-        """
-
-        if not isinstance(data, bytes):
-            raise TypeError("data should be of type: bytes")
-
-        if 0 <= offset < len(self.__data__):
-            self.set_data_bytes(offset, data)
-        else:
-            return False
-
-        return True
-
-    def set_data_bytes(self, offset: int, data: bytes):
-        if not isinstance(self.__data__, bytearray):
-            new_data = bytearray(self.__data__)
-            self._close_data()
-            self.__data__ = new_data
-
-        self.__data__[offset : offset + len(data)] = data
 
     def merge_modified_section_data(self):
         """Update the PE image content with any individual section data that has been
