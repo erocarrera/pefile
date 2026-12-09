@@ -851,9 +851,9 @@ STRUCT_SIZEOF_TYPES = {
     "I": 4,
     "l": 4,
     "L": 4,
+    "f": 4,
     "q": 8,
     "Q": 8,
-    "f": 4,
     "d": 8,
     "s": 1,
 }
@@ -7274,58 +7274,6 @@ class PE:
             return None
 
     ##
-    # Word get / set
-    ##
-
-    @staticmethod
-    def get_data_from_word(word):
-        """Return a two byte string representing the word value (little endian)."""
-        return struct.pack("<H", word)
-
-    @staticmethod
-    def get_word_from_data(data, offset):
-        """Convert two bytes of data to a word (little endian)
-
-        'offset' is assumed to index into a word array. So setting it to
-        N will return a dword out of the data starting at offset N*2.
-
-        Returns None if the data can't be turned into a word.
-        """
-
-        if (offset + 1) * 2 > len(data):
-            return None
-
-        return struct.unpack("<H", data[offset * 2 : (offset + 1) * 2])[0]
-
-    def get_word_at_rva(self, rva):
-        """Return the word value at the given RVA.
-
-        Returns None if the value can't be read, i.e. the RVA can't be mapped
-        to a file offset.
-        """
-
-        try:
-            return self.get_word_from_data(self.get_data(rva)[:2], 0)
-        except PEFormatError:
-            return None
-
-    def get_word_from_offset(self, offset):
-        """Return the word value at the given file offset (little endian)"""
-
-        if offset + 2 > len(self.__data__):
-            return None
-
-        return self.get_word_from_data(self.__data__[offset : offset + 2], 0)
-
-    def set_word_at_rva(self, rva, word):
-        """Set the word value at the file offset corresponding to the given RVA."""
-        return self.set_bytes_at_rva(rva, self.get_data_from_word(word))
-
-    def set_word_at_offset(self, offset, word):
-        """Set the word value at the given file offset."""
-        return self.set_bytes_at_offset(offset, self.get_data_from_word(word))
-
-    ##
     # Double-Word get / set
     ##
 
@@ -7336,7 +7284,7 @@ class PE:
 
     @staticmethod
     def get_dword_from_data(data, offset):
-        """Convert four bytes of data to a double word (little endian)
+        """Convert four bytes of data to a double word (little endian).
 
         'offset' is assumed to index into a dword array. So setting it to
         N will return a dword out of the data starting at offset N*4.
@@ -7378,6 +7326,58 @@ class PE:
         return self.set_bytes_at_offset(offset, self.get_data_from_dword(dword))
 
     ##
+    # Word get / set
+    ##
+
+    @staticmethod
+    def get_data_from_word(word):
+        """Return a two byte string representing the word value (little endian)."""
+        return struct.pack("<H", word)
+
+    @staticmethod
+    def get_word_from_data(data, offset):
+        """Convert two bytes of data to a word (little endian).
+
+        'offset' is assumed to index into a word array. So setting it to
+        N will return a dword out of the data starting at offset N*2.
+
+        Returns None if the data can't be turned into a word.
+        """
+
+        if (offset + 1) * 2 > len(data):
+            return None
+
+        return struct.unpack("<H", data[offset * 2 : (offset + 1) * 2])[0]
+
+    def get_word_at_rva(self, rva):
+        """Return the word value at the given RVA.
+
+        Returns None if the value can't be read, i.e. the RVA can't be mapped
+        to a file offset.
+        """
+
+        try:
+            return self.get_word_from_data(self.get_data(rva)[:2], 0)
+        except PEFormatError:
+            return None
+
+    def get_word_from_offset(self, offset):
+        """Return the word value at the given file offset (little endian)."""
+
+        if offset + 2 > len(self.__data__):
+            return None
+
+        return self.get_word_from_data(self.__data__[offset : offset + 2], 0)
+
+    def set_word_at_rva(self, rva, word):
+        """Set the word value at the file offset corresponding to the given RVA."""
+        return self.set_bytes_at_rva(rva, self.get_data_from_word(word))
+
+    def set_word_at_offset(self, offset, word):
+        """Set the word value at the given file offset."""
+        return self.set_bytes_at_offset(offset, self.get_data_from_word(word))
+
+    ##
     # Quad-Word get / set
     ##
 
@@ -7388,7 +7388,7 @@ class PE:
 
     @staticmethod
     def get_qword_from_data(data, offset):
-        """Convert eight bytes of data to a word (little endian)
+        """Convert eight bytes of data to a word (little endian).
 
         'offset' is assumed to index into a word array. So setting it to
         N will return a dword out of the data starting at offset N*8.
