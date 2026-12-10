@@ -978,3 +978,27 @@ class TestPEFile:
         # the truncation occurs after the CheckSum field, permitting the check to still be possible
         pe = pefile.PE(POCS_TESTS / "tinydrivXP.sys")
         assert pe.verify_checksum()
+
+    @pytest.mark.parametrize(
+        ("new_image_base", "expected"),
+        [(0x00500000, 0x0050), (0x00300000, 0x0030), (0x12340000, 0x1234)],
+    )
+    def test_relocate_image_based_high(self, new_image_base, expected):
+        """IMAGE_REL_BASED_HIGH adds the high 16 bits of the delta to a 16-bit
+        field holding the high half of a 32-bit address, i.e. the new value is
+        HIWORD((field << 16) + delta), as in the Windows/ReactOS loaders.
+        """
+        data = bytearray(_create_pe(0x200, 0x200))
+        opt_offset = 64 + 4 + 20
+        # IMAGE_DIRECTORY_ENTRY_BASERELOC (index 5): one block at RVA 0x1100.
+        struct.pack_into("<II", data, opt_offset + 0x60 + 5 * 8, 0x1100, 12)
+        # Block for page 0x1000: one IMAGE_REL_BASED_HIGH entry at offset 0,
+        # padded with IMAGE_REL_BASED_ABSOLUTE.
+        struct.pack_into("<IIHH", data, 0x400 + 0x100, 0x1000, 12, (1 << 12) | 0, 0)
+        # High half of ImageBase (0x00400000).
+        struct.pack_into("<H", data, 0x400, 0x0040)
+
+        pe = pefile.PE(data=bytes(data))
+        assert pe.OPTIONAL_HEADER.ImageBase == 0x00400000
+        pe.relocate_image(new_image_base)
+        assert pe.get_word_at_rva(0x1000) == expected

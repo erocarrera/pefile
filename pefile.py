@@ -7528,11 +7528,12 @@ class PE:
                             # Fix the high 16-bits of a relocation
                             #
                             # Add high 16-bits of relocation_difference to the
-                            # 16-bit value at RVA=entry.rva
+                            # 16-bit value at RVA=entry.rva, which holds the high
+                            # 16 bits of a 32-bit address
                             self.set_word_at_rva(
                                 entry.rva,
                                 (
-                                    self.get_word_at_rva(entry.rva)
+                                    (self.get_word_at_rva(entry.rva) << 16)
                                     + relocation_difference
                                     >> 16
                                 )
