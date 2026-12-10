@@ -1989,7 +1989,9 @@ class UnwindInfo(StructureWithBitfields):
         return self._chained_entry
 
     def set_chained_function_entry(self, entry):
-        if self._chained_entry is not None:
+        # Several RUNTIME_FUNCTIONs may share one chained UNWIND_INFO, in which
+        # case the same entry is set once per sharing function.
+        if self._chained_entry is not None and self._chained_entry is not entry:
             raise PEFormatError("Chained function entry cannot be changed")
         self._chained_entry = entry
 
