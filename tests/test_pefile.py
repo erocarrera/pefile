@@ -886,6 +886,37 @@ class TestPEFile:
         assert pe.get_overlay() == overlay[:-100]
         assert pe.trim() == data
 
+    @pytest.mark.parametrize("section_size", [0x100, 0x1004])
+    def test_overlay_certificate_table_is_a_file_offset(self, section_size):
+        """The certificate table's VirtualAddress is a file offset, not an RVA.
+
+        By default (include_certificate=True) an appended certificate table is
+        part of the overlay, as it was before include_certificate was added.
+        It must not be looked up as an RVA: when the offset fell outside every
+        section's RVA range (section_size=0x100), get_offset_from_rva() returned
+        it unchanged and the certificate table was dropped from the overlay.
+        """
+
+        data = _create_pe(section_size, section_size)
+        certificate = struct.pack("<IHH", 0x108, 0x0200, 0x0002) + b"C" * 0x100
+        data = bytearray(data + certificate)
+
+        # IMAGE_DIRECTORY_ENTRY_SECURITY (index 4)
+        opt_offset = 64 + 4 + 20
+        security_dir_offset = opt_offset + 0x60 + 4 * 8
+        cert_offset = len(data) - len(certificate)
+        struct.pack_into("<II", data, security_dir_offset, cert_offset, len(certificate))
+        data = bytes(data)
+
+        pe = pefile.PE(data=data)
+        assert pe.get_overlay_data_start_offset() == cert_offset
+        assert pe.get_overlay() == certificate
+        assert pe.trim() == data[:cert_offset]
+
+        assert pe.get_overlay_data_start_offset(include_certificate=False) is None
+        assert pe.get_overlay(include_certificate=False) is None
+        assert pe.trim(include_certificate=False) == data
+
     def test_unable_to_read_file(self):
         """Attempting to open a file without read permission for the user
         should result in an error message.
