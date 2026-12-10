@@ -515,6 +515,31 @@ class TestPEFile:
         start = va + section.SizeOfRawData + 0x100
         assert section.get_data(start, 8) == b""
 
+    def test_truncated_unwind_info(self):
+        """An UNWIND_INFO cut short by the end of its section must not be kept
+        half-parsed; dump_info() and write() then failed with AttributeError
+        because UnwindCodes was never set.
+        """
+        data = bytearray(_create_pe(0x200, 0x200))
+        opt_offset = 64 + 4 + 20
+        # Machine = AMD64, so that the exception directory is parsed.
+        struct.pack_into("<H", data, 64 + 4, 0x8664)
+        # IMAGE_DIRECTORY_ENTRY_EXCEPTION (index 3): one RUNTIME_FUNCTION at
+        # the start of the section.
+        struct.pack_into("<II", data, opt_offset + 0x60 + 3 * 8, 0x1000, 12)
+        # RUNTIME_FUNCTION: BeginAddress, EndAddress, UnwindData. The
+        # UNWIND_INFO header sits in the last 4 bytes of the section and
+        # announces 4 unwind codes that are not there.
+        struct.pack_into("<III", data, 0x400, 0x1000, 0x1010, 0x11FC)
+        struct.pack_into("<BBBB", data, 0x400 + 0x1FC, 1, 0, 4, 0)
+
+        pe = pefile.PE(data=bytes(data))
+        for entry in getattr(pe, "DIRECTORY_ENTRY_EXCEPTION", []):
+            assert hasattr(entry.unwindinfo, "UnwindCodes")
+        assert "Truncated UNWIND_INFO at 0x5fc" in pe.get_warnings()
+        pe.dump_info()
+        pe.write()
+
     def test_truncated_dynamic_relocation_table(self):
         """A Dynamic Value Relocation Table (DVRT) header truncated by the end of the file must not raise.
 

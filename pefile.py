@@ -1853,6 +1853,7 @@ class UnwindInfo(StructureWithBitfields):
         )
         self._chained_entry = None
         self._finished_unpacking = False
+        self._full_size_known = False
 
     def unpack_in_stages(self, data):
         """Unpacks the UNWIND_INFO "in two calls", with the first call establishing
@@ -1869,6 +1870,11 @@ class UnwindInfo(StructureWithBitfields):
         )
 
         if len(data) < self._full_size:
+            if self._full_size_known:
+                # The caller already asked for the full size; the data ends
+                # before the unwind codes and optional fields it announces.
+                return "Truncated UNWIND_INFO at " + hex(self.__file_offset__)
+            self._full_size_known = True
             return None
 
         if self.Version not in {1, 2}:
