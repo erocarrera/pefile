@@ -7927,11 +7927,13 @@ class PE:
 
         for idx, directory in enumerate(self.OPTIONAL_HEADER.DATA_DIRECTORY):
 
-            if not include_certificate and idx == DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]:
-                # For the Security / Certificate Table, the VirtualAddress is
-                # a file offset instead of an RVA
-                largest_offset_and_size = update_if_sum_is_larger_and_within_file(
-                    (directory.VirtualAddress, directory.Size))
+            if idx == DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]:
+                # The certificate table is part of the overlay unless the caller
+                # asked to exclude it. Its VirtualAddress is a file offset, not
+                # an RVA, so it must never go through get_offset_from_rva().
+                if not include_certificate:
+                    largest_offset_and_size = update_if_sum_is_larger_and_within_file(
+                        (directory.VirtualAddress, directory.Size))
                 continue
 
             try:
