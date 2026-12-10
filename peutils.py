@@ -4,10 +4,10 @@ Copyright (c) 2005-2024 Ero Carrera <ero.carrera@gmail.com>
 
 All rights reserved.
 """
-import os
 import re
 import string
 import urllib.request
+from pathlib import Path
 
 import pefile
 
@@ -287,14 +287,10 @@ class SignatureDatabase:
             if None in list(match.values()):
                 # idx represents how deep we are in the tree
                 # names = [idx + depth]
-                names = []
-
                 # For each of the item pairs we check
                 # if it has an element other than None,
                 # if not then we have an exact signature
-                for item in match.items():
-                    if item[1] is None:
-                        names.append(item[0])
+                names = [name for name, value in match.items() if value is None]
                 matched_names.append(names)
 
             # If a wildcard is found keep scanning the signature ignoring the byte
@@ -342,7 +338,7 @@ class SignatureDatabase:
 
         if filename is not None:
             # If the path does not exist, attempt to open a URL
-            if not os.path.exists(filename):
+            if not Path(filename).exists():
                 try:
                     sig_f = urllib.request.urlopen(filename)
                     sig_data = sig_f.read()

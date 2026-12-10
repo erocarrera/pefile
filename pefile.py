@@ -15,6 +15,7 @@ gracefully.
 
 Copyright (c) 2005-2024 Ero Carrera <ero.carrera@gmail.com>
 """
+from __future__ import annotations
 
 __author__ = "Ero Carrera"
 __version__ = "2024.8.26"
@@ -35,47 +36,10 @@ from collections import Counter, defaultdict
 from functools import lru_cache, wraps
 from hashlib import md5, sha1, sha256, sha512
 from pathlib import Path
-from typing import Union
 
 import ordlookup
 
 codecs.register_error("backslashreplace_", codecs.lookup_error("backslashreplace"))
-
-
-# lru_cache with a shallow copy of the objects returned (list, dict, ...).
-# We don't use copy.deepcopy as it's _really_ slow, and for the data we retrieve
-# copy.copy is sufficient.
-# https://stackoverflow.com/questions/54909357
-def lru_cache_copy(maxsize=128, typed=False):
-    def decorator(f):
-        cached_function = lru_cache(maxsize, typed)(f)
-
-        @wraps(f)
-        def wrapper(*args, **kwargs):
-            return copy.copy(cached_function(*args, **kwargs))
-        return wrapper
-
-    return decorator
-
-
-@lru_cache(maxsize=2048)
-def cache_adjust_SectionAlignment(val, section_alignment, file_alignment):
-    if section_alignment < 0x1000:  # page size
-        section_alignment = file_alignment
-
-    # 0x200 is the minimum valid FileAlignment according to the documentation
-    # although ntoskrnl.exe has an alignment of 0x80 in some Windows versions
-    #
-    # if section_alignment < 0x80:
-    #    section_alignment = 0x80
-
-    if section_alignment and val % section_alignment:
-        return (val // section_alignment) * section_alignment
-    return val
-
-
-def count_zeroes(data):
-    return data.count(0)
 
 
 fast_load = False
@@ -718,6 +682,26 @@ def set_flags(obj, flag_field, flags):
             obj.__dict__[flag] = False
 
 
+# lru_cache with a shallow copy of the objects returned (list, dict, ...).
+# We don't use copy.deepcopy as it's _really_ slow, and for the data we retrieve
+# copy.copy is sufficient.
+# https://stackoverflow.com/questions/54909357
+def lru_cache_copy(maxsize=128, typed=False):
+    def decorator(f):
+        cached_function = lru_cache(maxsize, typed)(f)
+
+        @wraps(f)
+        def wrapper(*args, **kwargs):
+            return copy.copy(cached_function(*args, **kwargs))
+        return wrapper
+
+    return decorator
+
+
+def count_zeroes(data):
+    return data.count(0)
+
+
 def power_of_two(val):
     return val != 0 and (val & (val - 1)) == 0
 
@@ -875,9 +859,9 @@ STRUCT_SIZEOF_TYPES = {
     "I": 4,
     "l": 4,
     "L": 4,
-    "f": 4,
     "q": 8,
     "Q": 8,
+    "f": 4,
     "d": 8,
     "s": 1,
 }
@@ -1136,19 +1120,9 @@ class SectionStructure(Structure):
 
     def get_PointerToRawData_adj(self):
         if self.PointerToRawData_adj is None and self.PointerToRawData is not None:
-            # When the SectionAlignment is smaller than the native page-size the
-            # loader reads a section's data straight from PointerToRawData without
-            # rounding it down to a sector boundary (LdrpWx86FormatVirtualImage).
-            # This isn't limited to sections where PointerToRawData ==
-            # VirtualAddress: resource-only images can have e.g. PointerToRawData
-            # 0x160 / VirtualAddress 0x1a0, and rounding that down to 0 sends the
-            # resource directory RVA->offset lookup into the MZ header.
-            if self.pe.OPTIONAL_HEADER.SectionAlignment < 0x1000:
-                self.PointerToRawData_adj = self.PointerToRawData
-            else:
-                self.PointerToRawData_adj = self.pe.adjust_PointerToRawData(
-                    self.PointerToRawData
-                )
+            self.PointerToRawData_adj = self.pe.adjust_PointerToRawData(
+                self.PointerToRawData
+            )
         return self.PointerToRawData_adj
 
     def get_VirtualAddress_adj(self):
@@ -1319,21 +1293,25 @@ class SectionStructure(Structure):
         """Get the MD5 hex-digest of the section's data."""
         if md5 is not None:
             return md5(self.get_data()).hexdigest()
+        return None
 
     def get_hash_sha1(self):
         """Get the SHA-1 hex-digest of the section's data."""
         if sha1 is not None:
             return sha1(self.get_data()).hexdigest()
+        return None
 
     def get_hash_sha256(self):
         """Get the SHA-256 hex-digest of the section's data."""
         if sha256 is not None:
             return sha256(self.get_data()).hexdigest()
+        return None
 
     def get_hash_sha512(self):
         """Get the SHA-512 hex-digest of the section's data."""
         if sha512 is not None:
             return sha512(self.get_data()).hexdigest()
+        return None
 
     @staticmethod
     def entropy_H(data):
@@ -2225,11 +2203,10 @@ class PrologEpilogOpEpilogMarker(PrologEpilogOp):
                     "B:4,OffsetHigh",
                 ),
             )
-        else:
-            return (
-                "UNWIND_CODE_EPILOG",
-                ("B,OffsetLow", "B:4,UnwindOp", "B:4,OffsetHigh"),
-            )
+        return (
+            "UNWIND_CODE_EPILOG",
+            ("B,OffsetLow", "B:4,UnwindOp", "B:4,OffsetHigh"),
+        )
 
     def length_in_code_structures(self, unw_code, unw_info):
         return (
@@ -2347,7 +2324,7 @@ allowed_function_name = (
 
 @lru_cache(maxsize=2048)
 def is_valid_function_name(
-    s: Union[str, bytes, bytearray],  # noqa: UP007
+    s: str | bytes | bytearray,
     relax_allowed_characters: bool = False
 ) -> bool:
     """MangleChars = "$:?([.)]"        // watcom
@@ -2366,6 +2343,22 @@ def is_valid_function_name(
         and isinstance(s, (str, bytes, bytearray))
         and all(c in (allowed_function_name + allowed_extra) for c in set(s))
     )
+
+
+@lru_cache(maxsize=2048)
+def cache_adjust_SectionAlignment(val, section_alignment, file_alignment):
+    if section_alignment < 0x1000:  # page size
+        section_alignment = file_alignment
+
+    # 0x200 is the minimum valid FileAlignment according to the documentation
+    # although ntoskrnl.exe has an alignment of 0x80 in some Windows versions
+    #
+    # if section_alignment < 0x80:
+    #    section_alignment = 0x80
+
+    if section_alignment and val % section_alignment:
+        return (val // section_alignment) * section_alignment
+    return val
 
 
 class PE:
@@ -3069,7 +3062,7 @@ class PE:
         """
 
         if fname is not None:
-            stat = os.stat(fname)
+            stat = Path(fname).stat()
             if stat.st_size == 0:
                 raise PEFormatError("The file is empty")
             fd = None
@@ -3356,27 +3349,6 @@ class PE:
 
         offset = self.parse_sections(sections_offset, max_offset)
 
-        # There could be a problem if there are no raw data sections
-        # greater than 0
-        # fc91013eb72529da005110a3403541b6 example
-        # Should this throw an exception in the minimum header offset
-        # can't be found?
-        rawDataPointers = [
-            self.adjust_PointerToRawData(s.PointerToRawData)
-            for s in self.sections
-            if s.PointerToRawData > 0
-        ]
-
-        if len(rawDataPointers) > 0:
-            lowest_section_offset = min(rawDataPointers)
-        else:
-            lowest_section_offset = None
-
-        if not lowest_section_offset or lowest_section_offset < offset:
-            self.header = self.__data__[:offset]
-        else:
-            self.header = self.__data__[:lowest_section_offset]
-
         # Check whether the entry point lies within a section
         if (
             self.get_section_by_rva(self.OPTIONAL_HEADER.AddressOfEntryPoint)
@@ -3426,10 +3398,10 @@ class PE:
         if rich_index == -1:
             return None
 
-        if sys.version_info >= (3, 10):  # noqa: UP036
+        if sys.version_info >= (3, 10):
             sub = bytes(x ^ y for x, y in zip(b"DanS", self.__data__[rich_index + 4 : rich_index + 8], strict=True))
         else:
-            sub = bytes(x ^ y for x, y in zip(b"DanS", self.__data__[rich_index + 4 : rich_index + 8]))  # noqa: B905
+            sub = bytes(x ^ y for x, y in zip(b"DanS", self.__data__[rich_index + 4 : rich_index + 8]))
 
         dans_index = self.__data__.find(
             sub,
@@ -3616,6 +3588,7 @@ class PE:
 
         with open(filename, "wb+") as f:
             f.write(new_file_data)
+        return None
 
     def parse_sections(self, offset, max_offset=0x10000000):
         """Fetch the PE file sections.
@@ -3662,8 +3635,7 @@ class PE:
                 break
             if not section_data:
                 self.__warnings.append(
-                    f"Invalid section {i}. No data in the file (is this corkami's "
-                    "virtsectblXP?)."
+                    f"Invalid section {i}. No data in the file (is this corkami's virtsectblXP?)."
                 )
                 break
             section.__unpack__(section_data)
@@ -3675,9 +3647,7 @@ class PE:
                     f"Error parsing section {i}. SizeOfRawData is larger than file."
                 )
 
-            if self.adjust_PointerToRawData(section.PointerToRawData) > len(
-                self.__data__
-            ):
+            if self.adjust_PointerToRawData(section.PointerToRawData) > len( self.__data__):
                 simultaneous_errors += 1
                 self.__warnings.append(
                     f"Error parsing section {i}. PointerToRawData points beyond "
@@ -3733,14 +3703,40 @@ class PE:
         # Sort the sections by their VirtualAddress and add a field to each of them
         # with the VirtualAddress of the next section. This will allow to check
         # for potentially overlapping sections in badly constructed PEs.
-        self.sections.sort(key=lambda a: a.VirtualAddress)
+        self.sections.sort(key=lambda section: section.VirtualAddress)
         for idx, section in enumerate(self.sections):
             if idx == len(self.sections) - 1:
                 section.next_section_virtual_address = None
             else:
-                section.next_section_virtual_address = self.sections[
-                    idx + 1
-                ].VirtualAddress
+                section.next_section_virtual_address = self.sections[idx + 1].VirtualAddress
+
+        if self.FILE_HEADER.NumberOfSections > 0 and self.sections:
+            end_offset = (
+                offset + self.sections[0].sizeof() * self.FILE_HEADER.NumberOfSections
+            )
+        else:
+            end_offset = offset
+
+        # Initialize self.header before checking sections with is_driver(),
+        # as is_driver() parses imports and get_data() may read self.header.
+        # There could be a problem if there are no raw data sections greater than 0.
+        # fc91013eb72529da005110a3403541b6 example
+        # Should this throw an exception if the minimum header offset can't be found?
+        raw_data_pointers = [
+            self.adjust_PointerToRawData(section.PointerToRawData)
+            for section in self.sections
+            if section.PointerToRawData > 0
+        ]
+
+        if len(raw_data_pointers) > 0:
+            lowest_section_offset = min(raw_data_pointers)
+        else:
+            lowest_section_offset = None
+
+        if not lowest_section_offset or lowest_section_offset < end_offset:
+            self.header = self.__data__[:end_offset]
+        else:
+            self.header = self.__data__[:lowest_section_offset]
 
         for section in self.sections:
             if (
@@ -3758,12 +3754,7 @@ class PE:
                         "This might indicate a packed executable."
                     )
 
-        if self.FILE_HEADER.NumberOfSections > 0 and self.sections:
-            return (
-                offset + self.sections[0].sizeof() * self.FILE_HEADER.NumberOfSections
-            )
-        else:
-            return offset
+        return end_offset
 
     def parse_data_directories(
         self, directories=None, forwarded_exports_only=False, import_dllnames_only=False
@@ -4865,7 +4856,7 @@ class PE:
                     size - (rva - base_rva),  # size
                     base_rva=base_rva,
                     level=level + 1,
-                    dirs=dirs + [base_rva + res.OffsetToDirectory],
+                    dirs=[*dirs, base_rva + res.OffsetToDirectory],
                 )
 
                 if not entry_directory:
@@ -5844,11 +5835,11 @@ class PE:
 
         if algorithm == "md5":
             return md5(self.RICH_HEADER.clear_data).hexdigest()
-        elif algorithm == "sha1":
+        if algorithm == "sha1":
             return sha1(self.RICH_HEADER.clear_data).hexdigest()
-        elif algorithm == "sha256":
+        if algorithm == "sha256":
             return sha256(self.RICH_HEADER.clear_data).hexdigest()
-        elif algorithm == "sha512":
+        if algorithm == "sha512":
             return sha512(self.RICH_HEADER.clear_data).hexdigest()
 
         raise Exception("Invalid hashing algorithm specified")
@@ -6419,8 +6410,9 @@ class PE:
                             and hasattr(resource_id.directory, "strings")
                             and resource_id.directory.strings
                         ):
-                            for res_string in resource_id.directory.strings.values():
-                                resources_strings.append(res_string)
+                            resources_strings.extend(
+                                resource_id.directory.strings.values()
+                            )
 
         return resources_strings
 
@@ -6482,8 +6474,7 @@ class PE:
                     # hence the RVA needs to be resolved to a raw offset
                     return offset
                 return None
-            else:
-                return offset
+            return offset
         return s.get_rva_from_offset(offset)
 
     def get_offset_from_rva(self, rva):
@@ -6644,10 +6635,11 @@ class PE:
         image_flags = retrieve_flags(IMAGE_CHARACTERISTICS, "IMAGE_FILE_")
 
         dump.add("Flags: ")
-        flags = []
-        for flag in sorted(image_flags):
-            if getattr(self.FILE_HEADER, flag[0]):
-                flags.append(flag[0])
+        flags = [
+            flag[0]
+            for flag in sorted(image_flags)
+            if getattr(self.FILE_HEADER, flag[0])
+        ]
         dump.add_line(", ".join(flags))
         dump.add_newline()
 
@@ -6679,6 +6671,7 @@ class PE:
                     if (
                         debug_entry.struct.Type
                         == DEBUG_TYPE["IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS"]
+                        and debug_entry.entry is not None
                     ):
                         for flag in sorted(ex_dll_characteristics_flags):
                             if getattr(debug_entry.entry, flag[0]):
@@ -6768,8 +6761,8 @@ class PE:
                                     ]
                                     dump.add_line(
                                         "    "
-                                        f"{list(var_entry.entry.keys())[0].decode('utf-8', 'backslashreplace_')}: "
-                                        f"{list(var_entry.entry.values())[0]}"
+                                        f"{next(iter(var_entry.entry.keys())).decode('utf-8', 'backslashreplace_')}: "
+                                        f"{next(iter(var_entry.entry.values()))}"
                                     )
 
                             dump.add_newline()
@@ -6984,12 +6977,13 @@ class PE:
             for base_reloc in self.DIRECTORY_ENTRY_BASERELOC:
                 dump.add_lines(base_reloc.struct.dump())
                 for reloc in base_reloc.entries:
-                    try:
+                    relocation_type = RELOCATION_TYPE.get(reloc.type)
+                    if relocation_type is not None:
                         dump.add_line(
-                            f"{reloc.rva:08X}h {RELOCATION_TYPE[reloc.type][16:]}",
+                            f"{reloc.rva:08X}h {relocation_type[16:]}",
                             4,
                         )
-                    except KeyError:
+                    else:
                         dump.add_line(
                             f"0x{reloc.rva:08X} 0x{reloc.type:x}(Unknown)", 4
                         )
@@ -7097,9 +7091,7 @@ class PE:
                                 var_dict = {}
                                 if hasattr(var_entry, "entry"):
                                     file_info.append(var_entry.dump_dict())
-                                    var_dict[list(var_entry.entry.keys())[0]] = list(
-                                        var_entry.entry.values()
-                                    )[0]
+                                    var_dict[next(iter(var_entry.entry.keys()))] = next(iter(var_entry.entry.values()))
                                     file_info.append(var_dict)
 
                 dump_dict["Version Information"].append(version_info)
@@ -7349,6 +7341,52 @@ class PE:
         return self.set_bytes_at_offset(offset, self.get_data_from_dword(dword))
 
     ##
+    # Set bytes
+    ##
+
+    def set_bytes_at_rva(self, rva, data):
+        """Overwrite, with the given string, the bytes at the file offset corresponding
+        to the given RVA.
+
+        Return True if successful, False otherwise. It can fail if the
+        offset is outside the file's boundaries.
+        """
+
+        if not isinstance(data, bytes):
+            raise TypeError("data should be of type: bytes")
+
+        offset = self.get_physical_by_rva(rva)
+        if not offset:
+            return False
+
+        return self.set_bytes_at_offset(offset, data)
+
+    def set_bytes_at_offset(self, offset, data):
+        """Overwrite the bytes at the given file offset with the given string.
+
+        Return True if successful, False otherwise. It can fail if the
+        offset is outside the file's boundaries.
+        """
+
+        if not isinstance(data, bytes):
+            raise TypeError("data should be of type: bytes")
+
+        if 0 <= offset < len(self.__data__):
+            self.set_data_bytes(offset, data)
+        else:
+            return False
+
+        return True
+
+    def set_data_bytes(self, offset: int, data: bytes):
+        if not isinstance(self.__data__, bytearray):
+            new_data = bytearray(self.__data__)
+            self._close_data()
+            self.__data__ = new_data
+
+        self.__data__[offset : offset + len(data)] = data
+
+    ##
     # Word get / set
     ##
 
@@ -7451,52 +7489,6 @@ class PE:
     def set_qword_at_offset(self, offset, qword):
         """Set the quad-word value at the given file offset."""
         return self.set_bytes_at_offset(offset, self.get_data_from_qword(qword))
-
-    ##
-    # Set bytes
-    ##
-
-    def set_bytes_at_rva(self, rva, data):
-        """Overwrite, with the given string, the bytes at the file offset corresponding
-        to the given RVA.
-
-        Return True if successful, False otherwise. It can fail if the
-        offset is outside the file's boundaries.
-        """
-
-        if not isinstance(data, bytes):
-            raise TypeError("data should be of type: bytes")
-
-        offset = self.get_physical_by_rva(rva)
-        if not offset:
-            return False
-
-        return self.set_bytes_at_offset(offset, data)
-
-    def set_bytes_at_offset(self, offset, data):
-        """Overwrite the bytes at the given file offset with the given string.
-
-        Return True if successful, False otherwise. It can fail if the
-        offset is outside the file's boundaries.
-        """
-
-        if not isinstance(data, bytes):
-            raise TypeError("data should be of type: bytes")
-
-        if 0 <= offset < len(self.__data__):
-            self.set_data_bytes(offset, data)
-        else:
-            return False
-
-        return True
-
-    def set_data_bytes(self, offset: int, data: bytes):
-        if not isinstance(self.__data__, bytearray):
-            new_data = bytearray(self.__data__)
-            self._close_data()
-            self.__data__ = new_data
-
-        self.__data__[offset : offset + len(data)] = data
 
     def merge_modified_section_data(self):
         """Update the PE image content with any individual section data that has been
@@ -7896,7 +7888,7 @@ class PE:
             )
         )
 
-    def get_overlay_data_start_offset(self):
+    def get_overlay_data_start_offset(self, include_certificate=True):
         """Get the offset of data appended to the file and not contained within
         the area described in the headers.
         """
@@ -7910,6 +7902,24 @@ class PE:
                 return offset_and_size
             return largest_offset_and_size
 
+        # Factor in the offset / size of the COFF Symbol Table if one exists
+        if (self.FILE_HEADER.PointerToSymbolTable != 0):
+
+            # The COFF Symbol Table size must be computed by multiplying
+            # the number of symbols by the size of the symbol table entry
+            # structure
+            coff_sym_table_size = self.FILE_HEADER.NumberOfSymbols * 18
+
+            # The COFF String Table follows the Symbol Table, and at a minimum
+            # contains a 4-byte size value (set to 4 if there are no strings in
+            # the table)
+            coff_str_table_size = self.get_dword_from_offset(
+                self.FILE_HEADER.PointerToSymbolTable + coff_sym_table_size)
+
+            if coff_str_table_size is not None:
+                largest_offset_and_size = update_if_sum_is_larger_and_within_file(
+                    (self.FILE_HEADER.PointerToSymbolTable, coff_sym_table_size + coff_str_table_size))
+
         if hasattr(self, "OPTIONAL_HEADER"):
             largest_offset_and_size = update_if_sum_is_larger_and_within_file(
                 (
@@ -7917,6 +7927,11 @@ class PE:
                     self.FILE_HEADER.SizeOfOptionalHeader,
                 )
             )
+
+            # SizeOfHeaders stores the size of the MZ, PE, and section hdrs,
+            # rounded up to a multiple of the FileAlignment
+            largest_offset_and_size = update_if_sum_is_larger_and_within_file(
+                (0, self.OPTIONAL_HEADER.SizeOfHeaders))
 
         for section in self.sections:
             # A section that starts within the file but extends past its end
@@ -7932,11 +7947,15 @@ class PE:
                 (section.PointerToRawData, section.SizeOfRawData)
             )
 
-        skip_directories = [DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]]
-
         for idx, directory in enumerate(self.OPTIONAL_HEADER.DATA_DIRECTORY):
-            if idx in skip_directories:
+
+            if not include_certificate and idx == DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]:
+                # For the Security / Certificate Table, the VirtualAddress is
+                # a file offset instead of an RVA
+                largest_offset_and_size = update_if_sum_is_larger_and_within_file(
+                    (directory.VirtualAddress, directory.Size))
                 continue
+
             try:
                 largest_offset_and_size = update_if_sum_is_larger_and_within_file(
                     (self.get_offset_from_rva(directory.VirtualAddress), directory.Size)
@@ -7950,22 +7969,22 @@ class PE:
 
         return None
 
-    def get_overlay(self):
+    def get_overlay(self, include_certificate=True):
         """Get the data appended to the file and not contained within the area described
         in the headers.
         """
 
-        overlay_data_offset = self.get_overlay_data_start_offset()
+        overlay_data_offset = self.get_overlay_data_start_offset(include_certificate)
 
         if overlay_data_offset is not None:
             return self.__data__[overlay_data_offset:]
 
         return None
 
-    def trim(self):
+    def trim(self, include_certificate=True):
         """Return just the data defined by the PE headers, removing any overlaid data."""
 
-        overlay_data_offset = self.get_overlay_data_start_offset()
+        overlay_data_offset = self.get_overlay_data_start_offset(include_certificate)
 
         if overlay_data_offset is not None:
             return self.__data__[:overlay_data_offset]
@@ -7989,6 +8008,16 @@ class PE:
                     f"Value: {self.OPTIONAL_HEADER.FileAlignment:#x}"
                 )
                 self.FileAlignment_Warning = True
+
+        # When the SectionAlignment is smaller than the native page-size the
+        # loader reads a section's data straight from PointerToRawData without
+        # rounding it down to a sector boundary (LdrpWx86FormatVirtualImage).
+        # This isn't limited to sections where PointerToRawData ==
+        # VirtualAddress: resource-only images can have e.g. PointerToRawData
+        # 0x160 / VirtualAddress 0x1a0, and rounding that down to 0 sends the
+        # resource directory RVA->offset lookup into the MZ header.
+        if self.OPTIONAL_HEADER.SectionAlignment < 0x1000:
+            return val
 
         # (val // SECTOR_SIZE) * SECTOR_SIZE
         return val & ~0x1FF
