@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import difflib
 import os
+import shutil
 import struct
 import sys
+import tempfile
 from hashlib import sha256
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
@@ -978,3 +980,20 @@ class TestPEFile:
         # the truncation occurs after the CheckSum field, permitting the check to still be possible
         pe = pefile.PE(POCS_TESTS / "tinydrivXP.sys")
         assert pe.verify_checksum()
+
+    def test_write_same_file_after_field_update(self):
+        """Issue #271: Writing back to the same file-backed PE after updating
+        header fields must close the underlying mmap before reopening for write.
+        """
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir) / "file.exe"
+            shutil.copy(REGRESSION_TESTS / "file.exe", target)
+
+            pe = pefile.PE(target)
+            pe.FILE_HEADER.TimeDateStamp = 0x12345678
+            pe.write(filename=target)
+            pe.close()
+
+            reloaded = pefile.PE(target)
+            assert reloaded.FILE_HEADER.TimeDateStamp == 0x12345678
+            reloaded.close()
