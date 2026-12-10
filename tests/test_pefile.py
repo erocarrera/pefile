@@ -478,6 +478,32 @@ class TestPEFile:
         bss_region = image[va + raw_size:va + vsize]
         assert bss_region == b"\x00" * (vsize - raw_size), "BSS region (VirtualSize - SizeOfRawData) must be zero-padded"
 
+    def test_virtual_size_zero_padding_is_bounded(self):
+        """A bogus VirtualSize must not make the mapped image huge.
+
+        VirtualSize is read from the section header and can be up to 4 GiB.
+        The BSS zero-padding has to stay within max_virtual_address, the
+        same limit that already applies to VirtualAddress.
+        """
+        raw_size = 0x200
+        pe = pefile.PE(data=_create_pe(0x01000000, raw_size))
+        va = pe.sections[0].VirtualAddress
+
+        image = pe.get_memory_mapped_image(max_virtual_address=0x2000)
+        assert len(image) == 0x2000
+        assert image[va:va + raw_size] == b"\xcc" * raw_size
+        assert image[va + raw_size:] == b"\x00" * (0x2000 - va - raw_size)
+
+        # With the default limit a VirtualSize below it is still honoured.
+        image = pe.get_memory_mapped_image()
+        assert len(image) == va + 0x01000000
+
+        # Raw data crossing max_virtual_address is not truncated.
+        pe = pefile.PE(data=_create_pe(0x01000000, 0x2000))
+        image = pe.get_memory_mapped_image(max_virtual_address=0x2000)
+        assert len(image) == va + 0x2000
+        assert image[va:] == b"\xcc" * 0x2000
+
     def test_section_get_data_before_raw_data_start_returns_empty(self):
         """Requests for addresses below the section's raw data must not wrap.
 

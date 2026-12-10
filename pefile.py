@@ -6349,7 +6349,13 @@ class PE:
                 mapped_data = mapped_data[:padding_length]
 
             section_data = section.get_data()
-            virtual_size = section.Misc_VirtualSize
+            # VirtualSize comes straight from the section header and may be up
+            # to 4 GiB. Like VirtualAddress, keep the zero-padding of this
+            # section within max_virtual_address (raw data is never truncated).
+            virtual_size = min(
+                section.Misc_VirtualSize,
+                max(len(section_data), max_virtual_address - VirtualAddress_adj),
+            )
             if virtual_size and len(section_data) != virtual_size:
                 # Only Misc_VirtualSize bytes belong in the mapped view.
                 if virtual_size < len(section_data):
