@@ -6,6 +6,35 @@ permissions:
   contents: read
 
 jobs:
+  static-analysis:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: "Check out the repo"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"
+
+      - name: "Install dependencies"
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff
+
+      - name: Run Ruff
+        run: |
+          echo `ruff --version`
+          ruff check .
+
   tests:
     name: "Python ${{ matrix.python-version }} on ${{ matrix.os }}"
     runs-on: "${{ matrix.os }}"
@@ -23,7 +52,9 @@ jobs:
           - "3.12"
           - "3.13"
           - "3.14"
+          - "3.15"
           - "3.14t"
+          - "3.15t"
           - "pypy3.10"
         include:
           - python-version: "3.10"
@@ -36,8 +67,12 @@ jobs:
             tox-env: py313
           - python-version: "3.14"
             tox-env: py314
+          - python-version: "3.15"
+            tox-env: py315
           - python-version: "3.14t"
             tox-env: py314t
+          - python-version: "3.15t"
+            tox-env: py315t
           - python-version: "pypy3.10"
             tox-env: pypy310
           - os: ubuntu-latest
@@ -50,29 +85,31 @@ jobs:
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: "Check out the repo"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ matrix.python-version }} 
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ruff tox
-      - name: Lint with ruff
-        run: |
-          echo `ruff --version`
-          ruff check . --exit-zero
+          pip install tox
 
       - name: Clone https://github.com/erocarrera/pefile-tests
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: erocarrera/pefile-tests
           path: ./pefile-tests
+          persist-credentials: false
 
       - name: "Run tox for ${{ matrix.python-version }}"
         run: |
-          python -m tox -e ${{ matrix.tox-env }}
+          python -m tox -e ${{ matrix.coverage && 'coverage-collector' || matrix.tox-env }}
 
       - if: ${{matrix.coverage}}
         name: "Upload coverage data"
@@ -94,6 +131,8 @@ jobs:
 
       - name: "Check out the repo"
         uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: "Set up Python"
         uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"  # v7.1.0

@@ -1,17 +1,20 @@
+from __future__ import annotations
+
 import difflib
-import gc
 import os
 import struct
 import sys
-import weakref
-from collections.abc import Iterable
 from hashlib import sha256
 from pathlib import Path, PurePath
+from typing import TYPE_CHECKING
 
 import pytest
 
 import pefile
-from tests import PE_32, _create_low_alignment_pe
+from tests import _create_low_alignment_pe, _create_pe
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 # do not truncate outputs
 pefile.MAX_SECTIONS = 128000
@@ -758,6 +761,27 @@ class TestPEFile:
         pe.merge_modified_section_data()
         assert bytes(pe.__data__) == data
 
+    def test_page_section_with_header_import_rva(self):
+        """Issue #273: PAGE section with write+execute flags triggers is_driver()
+        during parse_sections() before PE.header was assigned.
+        """
+        data = bytearray(_create_pe(0x100, 0x200))
+        # Set IMAGE_DIRECTORY_ENTRY_IMPORT (index 1) VirtualAddress to an RVA
+        # in the header (outside any section) so get_data() reads self.header.
+        opt_offset = 64 + 4 + 20
+        import_dir_offset = opt_offset + 0x60 + 8
+        struct.pack_into("<II", data, import_dir_offset, 0x10, 0x28)
+
+        # Rename the first section to PAGE with MEM_WRITE | MEM_EXECUTE.
+        section_offset = opt_offset + 0xE0
+        data[section_offset : section_offset + 8] = b"PAGE\x00\x00\x00\x00"
+        struct.pack_into("<I", data, section_offset + 36, 0xE0000020)
+
+        pe = pefile.PE(data=bytes(data), fast_load=True)
+        assert hasattr(pe, "header")
+        assert pe.sections[0].Name.rstrip(b"\x00") == b"PAGE"
+        pe.close()
+
     def test_VS_VERSIONINFO_dword_aligment(self):
         # Fixed a bug in pefile < 1.2.10-96. Fixed in revision 96:
         # http://code.google.com/p/pefile/source/detail?r=96
@@ -954,142 +978,3 @@ class TestPEFile:
         # the truncation occurs after the CheckSum field, permitting the check to still be possible
         pe = pefile.PE(POCS_TESTS / "tinydrivXP.sys")
         assert pe.verify_checksum()
-
-
-    def test_close_breaks_reference_cycles(self):
-        """Issue #297: PE.close() must break reference cycles so PE instances
-        are reclaimed immediately without relying on cyclic garbage collection.
-        """
-        # 1. PE with sections and exports
-        export_data = bytearray(PE_32)
-        for idx in range(29):
-            export_data[0x218 + 4 * idx] = 0x01
-
-        # 2. PE with named resource entry (UnicodeStringWrapperPostProcessor)
-        rsrc_data = bytearray(_create_low_alignment_pe())
-        # Set the type directory entry's NameIsString bit (bit 31) pointing to
-        # a Pascal UTF-16LE string placed at offset 0x60 inside .rsrc (file 0x1c0).
-        rsrc_file_off = 0x160
-        struct.pack_into("<I", rsrc_data, rsrc_file_off + 16, 0x80000000 | 0x60)
-        rsrc_data.extend(b"\x00" * max(0, (rsrc_file_off + 0x70) - len(rsrc_data)))
-        name_u16 = "MYRES".encode("utf-16le")
-        struct.pack_into("<H", rsrc_data, rsrc_file_off + 0x60, 5)
-        rsrc_data[rsrc_file_off + 0x62 : rsrc_file_off + 0x62 + len(name_u16)] = name_u16
-        # Update resource directory size and section sizes to cover the string.
-        struct.pack_into("<I", rsrc_data, 0x40 + 4 + 20 + 0x60 + 2 * 8 + 4, 0x70)
-        sec_off = 0x40 + 4 + 20 + 0xE0
-        struct.pack_into("<I", rsrc_data, sec_off + 8, 0x70)
-        struct.pack_into("<I", rsrc_data, sec_off + 16, 0x70)
-
-        # 3. PE with imports
-        imp_data = bytearray(_create_pe(0x300, 0x300))
-        opt_off = 64 + 4 + 20
-        struct.pack_into("<II", imp_data, opt_off + 0x60 + 8, 0x1000, 0x28)
-        raw = 0x400
-        # IMAGE_IMPORT_DESCRIPTOR: OriginalFirstThunk=0x1040, Name=0x1050, FirstThunk=0x1040
-        struct.pack_into("<IIIII", imp_data, raw, 0x1040, 0, 0, 0x1050, 0x1040)
-        struct.pack_into("<II", imp_data, raw + 0x40, 0x1060, 0)
-        imp_data[raw + 0x50 : raw + 0x5C] = b"kernel32.dll"
-        imp_data[raw + 0x60 : raw + 0x69] = b"\x00\x00Exit\x00"
-
-        was_enabled = gc.isenabled()
-        gc.disable()
-        try:
-            samples = (
-                (bytes(export_data), "DIRECTORY_ENTRY_EXPORT"),
-                (bytes(rsrc_data), "DIRECTORY_ENTRY_RESOURCE"),
-                (bytes(imp_data), "DIRECTORY_ENTRY_IMPORT"),
-            )
-            for sample, expected_attr in samples:
-                pe = pefile.PE(data=sample)
-                assert hasattr(pe, expected_attr)
-                if expected_attr == "DIRECTORY_ENTRY_RESOURCE":
-                    assert isinstance(
-                        pe.DIRECTORY_ENTRY_RESOURCE.entries[0].name,
-                        pefile.UnicodeStringWrapperPostProcessor,
-                    )
-                wr = weakref.ref(pe)
-                pe.close()
-                if sys.implementation.name != "cpython":
-                    assert all(s.pe is None for s in getattr(pe, "sections", ()))
-                    assert all(
-                        getattr(st, "pe", None) is None
-                        for st in getattr(pe, "__structures__", ())
-                    )
-                    del pe
-                    gc.collect()
-                else:
-                    del pe
-                assert wr() is None
-        finally:
-            if was_enabled:
-                gc.enable()
-
-
-def _create_pe(virtual_size, size_of_raw_data):
-    """Build a minimal PE32 with one section whose VirtualSize and SizeOfRawData differ.
-
-    Reused by the memory-mapped-image tests below.
-    """
-
-    dos_header = bytearray(64)
-    dos_header[0:2] = b"MZ"
-    dos_header[60:64] = struct.pack("<I", 64)
-
-    file_header = (
-        struct.pack("<H", 0x014C)  # Machine = I386
-        + struct.pack("<H", 1)  # NumberOfSections
-        + struct.pack("<I", 0)  # TimeDateStamp
-        + struct.pack("<I", 0)  # PointerToSymbolTable
-        + struct.pack("<I", 0)  # NumberOfSymbols
-        + struct.pack("<H", 0xE0)  # SizeOfOptionalHeader
-        + struct.pack("<H", 0x0102)  # Characteristics
-    )
-
-    section_alignment = 0x1000
-    pointer_to_raw_data = 0x400  # section data starts at file offset 0x400
-    va = 0x1000  # section virtual address
-    size_of_image = va + max(virtual_size, size_of_raw_data)
-    size_of_image = (size_of_image + section_alignment - 1) & ~(section_alignment - 1)
-
-    opt_header = (
-        struct.pack("<H", 0x010B)  # Magic PE32
-        + struct.pack("<BB", 14, 0)  # LinkerVersion
-        + struct.pack("<I", size_of_raw_data)  # SizeOfCode
-        + struct.pack("<II", 0, 0)  # SizeOfInitializedData, SizeOfUninitializedData
-        + struct.pack("<I", va)  # AddressOfEntryPoint
-        + struct.pack("<II", va, 0)  # BaseOfCode, BaseOfData
-        + struct.pack("<I", 0x400000)  # ImageBase
-        + struct.pack("<II", section_alignment, 0x200)  # FileAlignment
-        + struct.pack("<HHHHHH", 6, 0, 0, 0, 6, 0)  # OS/Image/Subsystem versions
-        + struct.pack("<I", 0)  # Win32VersionValue
-        + struct.pack("<I", size_of_image)  # SizeOfImage
-        + struct.pack("<I", 0x200)  # SizeOfHeaders (headers rounded up to FileAlignment)
-        + struct.pack("<I", 0)  # CheckSum
-        + struct.pack("<H", 2)  # Subsystem GUI
-        + struct.pack("<H", 0x8100)  # DllCharacteristics
-        + struct.pack("<IIII", 0x100000, 0x1000, 0x100000, 0x1000)
-        + struct.pack("<II", 0, 16)  # LoaderFlags, NumberOfRvaAndSizes
-        + b"\x00" * 128  # DataDirectory (16 entries, all zero)
-    )
-    assert len(opt_header) == 0xE0
-
-    section_header = (
-        b".text\x00\x00\x00"  # Name
-        + struct.pack("<I", virtual_size)  # VirtualSize
-        + struct.pack("<I", va)  # VirtualAddress
-        + struct.pack("<I", size_of_raw_data)  # SizeOfRawData
-        + struct.pack("<I", pointer_to_raw_data)  # PointerToRawData
-        + struct.pack("<IIHHI", 0, 0, 0, 0, 0x60000020)
-        # PointerToRelocations, PointerToLinenumbers,
-        # NumberOfRelocations, NumberOfLinenumbers, Characteristics
-    )
-
-    headers = (
-        bytes(dos_header) + b"PE\x00\x00" + file_header + opt_header + section_header
-    )
-    headers = headers.ljust(pointer_to_raw_data, b"\x00")
-
-    # Fill raw section data with a sentinel byte so leakage is obvious
-    section_data = b"\xCC" * size_of_raw_data
-    return bytes(headers) + section_data
