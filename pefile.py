@@ -7421,9 +7421,9 @@ class PE:
     ##
 
     @staticmethod
-    def get_data_from_qword(word):
+    def get_data_from_qword(qword):
         """Return an eight byte string representing the quad-word value (little endian)."""
-        return struct.pack("<Q", word & 0xFFFFFFFFFFFFFFFF)
+        return struct.pack("<Q", qword)
 
     @staticmethod
     def get_qword_from_data(data, offset):
@@ -7622,10 +7622,14 @@ class PE:
                             # Apply the difference to the 64-bit value at the offset
                             # RVA=entry.rva
 
+                            # Wrap around like the 32-bit fix-ups do
                             self.set_qword_at_rva(
                                 entry.rva,
-                                self.get_qword_at_rva(entry.rva)
-                                + relocation_difference,
+                                (
+                                    self.get_qword_at_rva(entry.rva)
+                                    + relocation_difference
+                                )
+                                & 0xFFFFFFFFFFFFFFFF,
                             )
 
             self.OPTIONAL_HEADER.ImageBase = new_ImageBase
