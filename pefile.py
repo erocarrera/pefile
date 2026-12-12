@@ -5306,7 +5306,7 @@ class PE:
                             )
                             stringtable_struct.entries_lengths[key] = (
                                 len(key),
-                                # UTF-16 code units, as write() expects
+                                # wValueLength of a String structure counts UTF-16 code units (words)
                                 len(value.decode("utf-8").encode("utf-16-le")) // 2,
                             )
 

@@ -11,7 +11,7 @@ class TestVersion:
         of the old value in the file, and must not touch what follows it.
         """
 
-        def block(key, value=b"", value_length=0, children=b""):
+        def version_block(key, value=b"", value_length=0, children=b""):
             data = struct.pack("<HHH", 0, value_length, 1)
             data += key.encode("utf-16le") + b"\0\0"
             data += b"\0" * (-len(data) % 4) + value
@@ -20,14 +20,14 @@ class TestVersion:
 
         # A non-ASCII value: 9 UTF-16 code units but 10 bytes in UTF-8.
         value = "Notepad \u00a9"
-        string = block("FileDescription", value.encode("utf-16le") + b"\0\0", len(value) + 1)
-        string_table = block("040904B0", children=string)
+        string = version_block("FileDescription", value.encode("utf-16le") + b"\0\0", len(value) + 1)
+        string_table = version_block("040904B0", children=string)
         fixed = struct.pack("<II", 0xFEEF04BD, 0x10000) + bytes(44)
-        info = block(
+        info = version_block(
             "VS_VERSION_INFO",
             fixed,
             len(fixed),
-            children=block("StringFileInfo", children=string_table),
+            children=version_block("StringFileInfo", children=string_table),
         )
 
         data = bytearray(_create_pe(0x1000, 0x1000))
