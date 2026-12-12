@@ -3593,14 +3593,13 @@ class PE:
 
                                 encoded_data = value.decode("utf-8").encode("utf-16le")
 
-                                if len(value) > lengths[1]:
-                                    file_data[
-                                        offsets[1] : offsets[1] + lengths[1] * 2
-                                    ] = encoded_data[: lengths[1] * 2]
-                                else:
-                                    file_data[
-                                        offsets[1] : offsets[1] + len(encoded_data)
-                                    ] = encoded_data
+                                # Truncate to the space taken by the original string
+                                # and pad with NULs, so a shorter value doesn't leave
+                                # the tail of the old one in the file.
+                                max_size = lengths[1] * 2
+                                file_data[offsets[1] : offsets[1] + max_size] = (
+                                    encoded_data[:max_size].ljust(max_size, b"\0")
+                                )
 
         new_file_data = file_data
         if not filename:
@@ -5349,7 +5348,8 @@ class PE:
                             )
                             stringtable_struct.entries_lengths[key] = (
                                 len(key),
-                                len(value),
+                                # UTF-16 code units, as write() expects
+                                len(value.decode("utf-8").encode("utf-16-le")) // 2,
                             )
 
                         new_stringtable_offset = self.dword_align(
