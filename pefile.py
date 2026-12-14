@@ -6367,7 +6367,6 @@ class PE:
             if section.Misc_VirtualSize == 0 and section.SizeOfRawData == 0:
                 continue
 
-            srd = section.SizeOfRawData
             prd = self.adjust_PointerToRawData(section.PointerToRawData)
             VirtualAddress_adj = self.adjust_SectionAlignment(
                 section.VirtualAddress,
@@ -6379,7 +6378,7 @@ class PE:
                 continue
 
             # A bogus SizeOfRawData can overstate the data present in the
-            # file (#381). Map what is actually there instead of skipping
+            # file. Map what is actually there instead of skipping
             # the section; get_data() already stops at the end of the file.
 
             padding_length = VirtualAddress_adj - len(mapped_data)
