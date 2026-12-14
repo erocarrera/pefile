@@ -120,7 +120,6 @@ ignore = [
     "EM101",    # raw-string-in-exception
     "ERA001",   # commented-out-code
     "EXE001",   # shebang-not-executable
-    "F841",     # unused-variable
     "FBT001",   # boolean-type-hint-positional-argument
     "FBT002",   # boolean-default-value-positional-argument
     "FIX002",   # line-contains-todo
@@ -151,6 +150,9 @@ ignore = [
     "TRY003",   # raise-vanilla-args
     "TRY203",   # useless-try-except
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"peutils.py" = ["F841"]  # unused-variable
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
