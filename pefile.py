@@ -747,7 +747,7 @@ class UnicodeStringWrapperPostProcessor:
 
     def invalidate(self):
         """Make this instance None, to express it's no known string type."""
-        self = None
+        self = None  # noqa: F841
 
     def render_pascal_16(self):
         try:
