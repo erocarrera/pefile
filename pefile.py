@@ -65,7 +65,7 @@ MAX_RESOURCE_ENTRIES = 0x8000
 # The maximum depth of nested resource tables
 MAX_RESOURCE_DEPTH = 32
 
-# Limit number of exported symbols
+# Limit number of exporte/d symbols
 MAX_SYMBOL_EXPORT_COUNT = 0x2000
 
 MIN_VALID_FILE_ALIGNMENT = 0x200
@@ -746,8 +746,10 @@ class UnicodeStringWrapperPostProcessor:
         return self.string.decode(*args)
 
     def invalidate(self):
-        """Make this instance None, to express it's no known string type."""
-        self = None  # noqa: F841
+        """Make the attributes None, to express it's no known string type."""
+        self.pe = None
+        self.rva_ptr = None
+        self.string = None
 
     def render_pascal_16(self):
         try:

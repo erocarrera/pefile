@@ -132,7 +132,6 @@ ignore = [
     "PLR0915",  # too-many-statements
     "PLR0917",  # too-many-positional-arguments
     "PLR2004",  # magic-value-comparison
-    "PLW0642",  # self-or-cls-assignment
     "PLW2901",  # redefined-loop-name
     "PT028",    # pytest-parameter-with-default-argument
     "PTH123",   # builtin-open
