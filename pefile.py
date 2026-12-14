@@ -65,7 +65,7 @@ MAX_RESOURCE_ENTRIES = 0x8000
 # The maximum depth of nested resource tables
 MAX_RESOURCE_DEPTH = 32
 
-# Limit number of exporte/d symbols
+# Limit number of exported symbols
 MAX_SYMBOL_EXPORT_COUNT = 0x2000
 
 MIN_VALID_FILE_ALIGNMENT = 0x200
