@@ -761,6 +761,35 @@ class TestPEFile:
         pe.merge_modified_section_data()
         assert bytes(pe.__data__) == data
 
+    def test_shared_chained_unwind_info(self):
+        """RUNTIME_FUNCTIONs sharing a chained UNWIND_INFO must not trigger a warning.
+
+        Compilers emit several function fragments whose RUNTIME_FUNCTIONs point
+        to the same UNWIND_INFO with UNW_FLAG_CHAININFO, chaining to the same
+        primary function. Setting that chained entry again for the second
+        fragment was reported as "Chained function entry cannot be changed".
+        """
+        data = bytearray(_create_pe(0x200, 0x200))
+        opt_offset = 64 + 4 + 20
+        # Machine = AMD64, so that the exception directory is parsed.
+        struct.pack_into("<H", data, 64 + 4, 0x8664)
+        # IMAGE_DIRECTORY_ENTRY_EXCEPTION (index 3): three RUNTIME_FUNCTIONs.
+        struct.pack_into("<II", data, opt_offset + 0x60 + 3 * 8, 0x1000, 36)
+        # Primary function and its UNWIND_INFO (version 1, no codes) at 0x1100.
+        struct.pack_into("<III", data, 0x400, 0x1040, 0x1050, 0x1100)
+        # Two fragments sharing one chained UNWIND_INFO at 0x1110.
+        struct.pack_into("<III", data, 0x40C, 0x1060, 0x1070, 0x1110)
+        struct.pack_into("<III", data, 0x418, 0x1080, 0x1090, 0x1110)
+        struct.pack_into("<BBBB", data, 0x500, 1, 0, 0, 0)
+        # Version 1, UNW_FLAG_CHAININFO (0x4 << 3), no codes, FunctionEntry.
+        struct.pack_into("<BBBBI", data, 0x510, 1 | (0x4 << 3), 0, 0, 0, 0x1040)
+
+        pe = pefile.PE(data=bytes(data))
+        primary, fragment1, fragment2 = pe.DIRECTORY_ENTRY_EXCEPTION
+        assert fragment1.unwindinfo is fragment2.unwindinfo
+        assert fragment1.unwindinfo.get_chained_function_entry() is primary
+        assert not [w for w in pe.get_warnings() if "UNWIND_INFO" in w]
+
     def test_page_section_with_header_import_rva(self):
         """Issue #273: PAGE section with write+execute flags triggers is_driver()
         during parse_sections() before PE.header was assigned.
