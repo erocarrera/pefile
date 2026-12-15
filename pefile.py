@@ -3118,11 +3118,11 @@ class PE:
                     # Windows
                     self.__data__ = mmap.mmap(self.fileno, 0, access=mmap.ACCESS_READ)
                 self.__from_file = True
-            except OSError as excp:
-                msg = str(excp)
+            except OSError as exc:
+                msg = str(exc)
                 msg = f"{msg}" if msg else ""
                 msg = f"Unable to access file '{fname}': {msg}"
-                raise Exception(msg)
+                raise Exception(msg) from exc
             finally:
                 if fd is not None:
                     fd.close()
