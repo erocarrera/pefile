@@ -101,9 +101,8 @@ ignore = [
     "ARG002",   # unused-method-argument
     "B007",     # unused-loop-control-variable
     "B008",     # function-call-in-default-argument
-    "B904",     # raise-without-from-inside-except
     "BLE001",   # blind-except
-    "C901",     # complex-structure
+    #"C901",     # complex-structure
     "COM812",   # missing-trailing-comma
     "CPY001",   # missing-copyright-notice
     "D100",     # undocumented-public-module
@@ -135,7 +134,6 @@ ignore = [
     "PLW2901",  # redefined-loop-name
     "PTH123",   # builtin-open
     "RUF012",   # mutable-class-default
-    "S101",     # assert
     "S310",     # suspicious-url-open-usage
     "S324",     # hashlib-insecure-hash-function
     "SIM102",   # collapsible-if
@@ -151,6 +149,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "peutils.py" = ["F841"]  # unused-variable
+"tests/*" = ["S101"]  # assert 
 
 [tool.ruff.lint.mccabe]
-max-complexity = 10
+max-complexity = 81
