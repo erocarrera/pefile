@@ -102,7 +102,6 @@ ignore = [
     "B007",     # unused-loop-control-variable
     "B008",     # function-call-in-default-argument
     "BLE001",   # blind-except
-    #"C901",     # complex-structure
     "COM812",   # missing-trailing-comma
     "CPY001",   # missing-copyright-notice
     "D100",     # undocumented-public-module
