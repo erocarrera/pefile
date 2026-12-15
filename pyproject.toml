@@ -133,7 +133,6 @@ ignore = [
     "PLR0917",  # too-many-positional-arguments
     "PLR2004",  # magic-value-comparison
     "PLW2901",  # redefined-loop-name
-    "PT028",    # pytest-parameter-with-default-argument
     "PTH123",   # builtin-open
     "RUF012",   # mutable-class-default
     "S101",     # assert
