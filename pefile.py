@@ -26,6 +26,7 @@ import contextlib
 import copy
 import math
 import mmap
+import os
 import string
 import struct
 import sys
@@ -2971,6 +2972,7 @@ class PE:
         # in order to save the modifications made
         self.__structures__ = []
         self.__from_file = None
+        self.__fname = None
 
         # Count of total resource entries across nested tables
         self.__total_resource_entries_count = 0
@@ -3118,6 +3120,10 @@ class PE:
                     # Windows
                     self.__data__ = mmap.mmap(self.fileno, 0, access=mmap.ACCESS_READ)
                 self.__from_file = True
+                if isinstance(fname, (str, bytes, os.PathLike)):
+                    self.__fname = Path(os.fsdecode(fname)).resolve()
+                else:
+                    self.__fname = None
             except OSError as exc:
                 msg = str(exc)
                 msg = f"{msg}" if msg else ""
@@ -3129,6 +3135,7 @@ class PE:
         elif data is not None:
             self.__data__ = data
             self.__from_file = False
+            self.__fname = None
 
         # Resources should not overlap each other, so they should not exceed the
         # file size.
@@ -3606,6 +3613,21 @@ class PE:
         new_file_data = file_data
         if not filename:
             return new_file_data
+
+        # Release an active mmap backed by the target file before opening it
+        # for truncated write, which fails with OSError on Windows.
+        if (
+            self.__from_file
+            and self.__fname is not None
+            and isinstance(filename, (str, bytes, os.PathLike))
+        ):
+            try:
+                same_file = self.__fname.samefile(Path(os.fsdecode(filename)))
+            except OSError:
+                same_file = False
+            if same_file:
+                self._close_data()
+                self.__data__ = new_file_data
 
         with open(filename, "wb+") as f:
             f.write(new_file_data)
