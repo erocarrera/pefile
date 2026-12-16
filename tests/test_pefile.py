@@ -50,10 +50,10 @@ def _load_test_files():
 
 
 @pytest.mark.parametrize(
-    "pe_filename",
-    _load_test_files(),
+    ("pe_filename", "regenerate"),
+    [(pe_filename, False) for pe_filename in _load_test_files()],
 )
-def test_pe_image_regression_test(pe_filename, REGEN=False):
+def test_pe_image_regression_test(pe_filename, regenerate):
     pe = pefile.PE(pe_filename)
     pe_file_data = pe.dump_info()
     pe.dump_dict()  # Make sure that it does not fail
@@ -61,7 +61,7 @@ def test_pe_image_regression_test(pe_filename, REGEN=False):
 
     control_data_filename = f"{pe_filename}.dmp"
 
-    if REGEN:
+    if regenerate:
         with open(control_data_filename, "wb") as f:
             f.write(pe_file_data.encode("utf-8", "backslashreplace"))
         return
@@ -894,8 +894,8 @@ class TestPEFile:
         """
 
         control_file_pe = REGRESSION_TESTS / "fake_PE_no_read_permissions_issue_53"
-        #with pytest.raises(exception=FileNotFoundError):
-        #    pefile.PE(control_file_pe)
+        with pytest.raises(FileNotFoundError):
+            pefile.PE(control_file_pe)
 
     def test_is_driver(self):
         """Test the is_driver check."""

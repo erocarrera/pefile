@@ -101,9 +101,7 @@ ignore = [
     "ARG002",   # unused-method-argument
     "B007",     # unused-loop-control-variable
     "B008",     # function-call-in-default-argument
-    "B904",     # raise-without-from-inside-except
     "BLE001",   # blind-except
-    "C901",     # complex-structure
     "COM812",   # missing-trailing-comma
     "CPY001",   # missing-copyright-notice
     "D100",     # undocumented-public-module
@@ -120,7 +118,6 @@ ignore = [
     "EM101",    # raw-string-in-exception
     "ERA001",   # commented-out-code
     "EXE001",   # shebang-not-executable
-    "F841",     # unused-variable
     "FBT001",   # boolean-type-hint-positional-argument
     "FBT002",   # boolean-default-value-positional-argument
     "FIX002",   # line-contains-todo
@@ -133,12 +130,9 @@ ignore = [
     "PLR0915",  # too-many-statements
     "PLR0917",  # too-many-positional-arguments
     "PLR2004",  # magic-value-comparison
-    "PLW0642",  # self-or-cls-assignment
     "PLW2901",  # redefined-loop-name
-    "PT028",    # pytest-parameter-with-default-argument
     "PTH123",   # builtin-open
     "RUF012",   # mutable-class-default
-    "S101",     # assert
     "S310",     # suspicious-url-open-usage
     "S324",     # hashlib-insecure-hash-function
     "SIM102",   # collapsible-if
@@ -152,5 +146,9 @@ ignore = [
     "TRY203",   # useless-try-except
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"peutils.py" = ["F841"]  # unused-variable
+"tests/*" = ["S101"]  # assert 
+
 [tool.ruff.lint.mccabe]
-max-complexity = 10
+max-complexity = 81

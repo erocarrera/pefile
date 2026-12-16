@@ -747,8 +747,10 @@ class UnicodeStringWrapperPostProcessor:
         return self.string.decode(*args)
 
     def invalidate(self):
-        """Make this instance None, to express it's no known string type."""
-        self = None
+        """Make the attributes None, to express it's no known string type."""
+        self.pe = None
+        self.rva_ptr = None
+        self.string = None
 
     def render_pascal_16(self):
         try:
@@ -3009,7 +3011,49 @@ class PE:
             self.__data__.close()
             del self.__data__
 
+    def _break_cycles(self):
+        """Clear back-references to this PE instance so closed instances are
+        reclaimed immediately without waiting for cyclic garbage collection.
+        """
+        for section in getattr(self, "sections", ()):
+            section.pe = None
+
+        for structure in getattr(self, "__structures__", ()):
+            if hasattr(structure, "pe"):
+                structure.pe = None
+
+        self._get_section_by_rva_last_used = None
+
+        for directory in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT"):
+            for desc in getattr(self, directory, ()):
+                for imp in getattr(desc, "imports", None) or ():
+                    imp.pe = None
+
+        export_dir = getattr(self, "DIRECTORY_ENTRY_EXPORT", None)
+        if export_dir is not None:
+            for symbol in getattr(export_dir, "symbols", None) or ():
+                symbol.pe = None
+
+        resource_dir = getattr(self, "DIRECTORY_ENTRY_RESOURCE", None)
+        if resource_dir is not None:
+            stack = [resource_dir]
+            seen = set()
+            while stack:
+                node = stack.pop()
+                node_id = id(node)
+                if node_id in seen:
+                    continue
+                seen.add(node_id)
+                for entry in getattr(node, "entries", None) or ():
+                    name = getattr(entry, "name", None)
+                    if isinstance(name, UnicodeStringWrapperPostProcessor):
+                        name.pe = None
+                    sub_dir = getattr(entry, "directory", None)
+                    if sub_dir is not None:
+                        stack.append(sub_dir)
+
     def close(self):
+        self._break_cycles()
         self._close_data()
 
     def __unpack_data__(self, format, data, file_offset):
@@ -3080,11 +3124,11 @@ class PE:
                     self.__fname = Path(os.fsdecode(fname)).resolve()
                 else:
                     self.__fname = None
-            except OSError as excp:
-                msg = str(excp)
+            except OSError as exc:
+                msg = str(exc)
                 msg = f"{msg}" if msg else ""
                 msg = f"Unable to access file '{fname}': {msg}"
-                raise Exception(msg)
+                raise Exception(msg) from exc
             finally:
                 if fd is not None:
                     fd.close()
@@ -3558,14 +3602,13 @@ class PE:
 
                                 encoded_data = value.decode("utf-8").encode("utf-16le")
 
-                                if len(value) > lengths[1]:
-                                    file_data[
-                                        offsets[1] : offsets[1] + lengths[1] * 2
-                                    ] = encoded_data[: lengths[1] * 2]
-                                else:
-                                    file_data[
-                                        offsets[1] : offsets[1] + len(encoded_data)
-                                    ] = encoded_data
+                                # Truncate to the space taken by the original string
+                                # and pad with NULs, so a shorter value doesn't leave
+                                # the tail of the old one in the file.
+                                max_size = lengths[1] * 2
+                                file_data[offsets[1] : offsets[1] + max_size] = (
+                                    encoded_data[:max_size].ljust(max_size, b"\0")
+                                )
 
         new_file_data = file_data
         if not filename:
@@ -5329,7 +5372,8 @@ class PE:
                             )
                             stringtable_struct.entries_lengths[key] = (
                                 len(key),
-                                len(value),
+                                # wValueLength of a String structure counts UTF-16 code units (words)
+                                len(value.decode("utf-8").encode("utf-16-le")) // 2,
                             )
 
                         new_stringtable_offset = self.dword_align(
@@ -6347,7 +6391,6 @@ class PE:
             if section.Misc_VirtualSize == 0 and section.SizeOfRawData == 0:
                 continue
 
-            srd = section.SizeOfRawData
             prd = self.adjust_PointerToRawData(section.PointerToRawData)
             VirtualAddress_adj = self.adjust_SectionAlignment(
                 section.VirtualAddress,
@@ -6355,13 +6398,12 @@ class PE:
                 self.OPTIONAL_HEADER.FileAlignment,
             )
 
-            if (
-                srd > len(self.__data__)
-                or prd > len(self.__data__)
-                or srd + prd > len(self.__data__)
-                or VirtualAddress_adj >= max_virtual_address
-            ):
+            if prd > len(self.__data__) or VirtualAddress_adj >= max_virtual_address:
                 continue
+
+            # A bogus SizeOfRawData can overstate the data present in the
+            # file. Map what is actually there instead of skipping
+            # the section; get_data() already stops at the end of the file.
 
             padding_length = VirtualAddress_adj - len(mapped_data)
 
@@ -7443,9 +7485,9 @@ class PE:
     ##
 
     @staticmethod
-    def get_data_from_qword(word):
+    def get_data_from_qword(qword):
         """Return an eight byte string representing the quad-word value (little endian)."""
-        return struct.pack("<Q", word)
+        return struct.pack("<Q", qword)
 
     @staticmethod
     def get_qword_from_data(data, offset):
@@ -7503,6 +7545,13 @@ class PE:
             ):
                 self.set_data_bytes(section_data_start, section.get_data())
 
+    def __is_readable_at_rva(self, rva, size):
+        """Return whether 'size' bytes of file data can be read at the given RVA."""
+        try:
+            return len(self.get_data(rva, size)) == size
+        except PEFormatError:
+            return False
+
     def relocate_image(self, new_ImageBase):
         """Apply the relocation information to the image using the provided image base.
 
@@ -7518,6 +7567,15 @@ class PE:
         """
 
         relocation_difference = new_ImageBase - self.OPTIONAL_HEADER.ImageBase
+
+        # Size of the value each relocation type fixes up
+        relocation_target_sizes = {
+            RELOCATION_TYPE["IMAGE_REL_BASED_HIGH"]: 2,
+            RELOCATION_TYPE["IMAGE_REL_BASED_LOW"]: 2,
+            RELOCATION_TYPE["IMAGE_REL_BASED_HIGHLOW"]: 4,
+            RELOCATION_TYPE["IMAGE_REL_BASED_HIGHADJ"]: 2,
+            RELOCATION_TYPE["IMAGE_REL_BASED_DIR64"]: 8,
+        }
 
         if (
             len(self.OPTIONAL_HEADER.DATA_DIRECTORY) >= 6
@@ -7541,6 +7599,19 @@ class PE:
                     while entry_idx < len(reloc.entries):
                         entry = reloc.entries[entry_idx]
                         entry_idx += 1
+
+                        target_size = relocation_target_sizes.get(entry.type)
+                        if target_size is not None and not self.__is_readable_at_rva(
+                            entry.rva, target_size
+                        ):
+                            # The value to fix up is not backed by file data
+                            self.__warnings.append(
+                                f"Relocation target at RVA {entry.rva:#x} can't be read"
+                            )
+                            if entry.type == RELOCATION_TYPE["IMAGE_REL_BASED_HIGHADJ"]:
+                                # Also skip the entry holding the low 16 bits
+                                entry_idx += 1
+                            continue
 
                         if entry.type == RELOCATION_TYPE["IMAGE_REL_BASED_ABSOLUTE"]:
                             # Nothing to do for this type of relocation
@@ -7615,10 +7686,14 @@ class PE:
                             # Apply the difference to the 64-bit value at the offset
                             # RVA=entry.rva
 
+                            # Wrap around like the 32-bit fix-ups do
                             self.set_qword_at_rva(
                                 entry.rva,
-                                self.get_qword_at_rva(entry.rva)
-                                + relocation_difference,
+                                (
+                                    self.get_qword_at_rva(entry.rva)
+                                    + relocation_difference
+                                )
+                                & 0xFFFFFFFFFFFFFFFF,
                             )
 
             self.OPTIONAL_HEADER.ImageBase = new_ImageBase
