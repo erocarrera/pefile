@@ -8094,6 +8094,16 @@ class PE:
         if self.OPTIONAL_HEADER.SectionAlignment < 0x1000:
             return val
 
+        # The Windows loader rejects images whose FileAlignment is neither a
+        # multiple of the sector size nor equal to the SectionAlignment, so the
+        # sector rounding below doesn't apply to them. Such images are common
+        # outside Windows, e.g. UEFI binaries with FileAlignment 0x20 and
+        # SectionAlignment 0x1000, whose loaders use PointerToRawData as is.
+        # Rounding it down there makes RVA->offset lookups read the wrong data.
+        # See https://github.com/erocarrera/pefile/issues/421
+        if 0 < self.OPTIONAL_HEADER.FileAlignment < MIN_VALID_FILE_ALIGNMENT:
+            return val
+
         # (val // SECTOR_SIZE) * SECTOR_SIZE
         return val & ~0x1FF
 
