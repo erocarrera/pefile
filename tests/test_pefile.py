@@ -771,6 +771,7 @@ class TestPEFile:
         # PointerToRawData must not be rounded down to a sector boundary.
         # Rounding 0x240 down to 0x200 made RVA->offset lookups (e.g. for the
         # debug directory) read unrelated data.
+        # https://github.com/erocarrera/pefile/issues/421
         data = bytearray(_create_pe(0x200, 0x200))
         opt_offset = 64 + 4 + 20
         section_offset = opt_offset + 0xE0
