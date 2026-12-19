@@ -1,8 +1,14 @@
 """Resources used by multiple test files."""
-
+from __future__ import annotations
 
 import struct
 from binascii import unhexlify
+from pathlib import Path
+
+corpus = Path(__file__).resolve().parents[1] / "pefile-tests" / "tests"
+REGRESSION_TESTS = corpus / "data"
+POCS_TESTS = corpus / "corkami/pocs"
+LIEF_TESTS = corpus / "lief-samples-PE"
 
 
 def _create_pe(virtual_size, size_of_raw_data):
