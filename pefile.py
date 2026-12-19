@@ -7953,10 +7953,10 @@ class PE:
         ):
             return True
 
-        driver_like_section_names = {b"page", b"paged"}
-        return bool(driver_like_section_names.intersection(
-            {section.Name.lower().rstrip(b"\x00") for section in self.sections}
-        )) and (
+        # https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/making-drivers-pageable
+        return any(
+            section.Name.lower().startswith(b"page") for section in self.sections
+        ) and (
             self.OPTIONAL_HEADER.Subsystem in (
                 SUBSYSTEM_TYPE["IMAGE_SUBSYSTEM_NATIVE"],
                 SUBSYSTEM_TYPE["IMAGE_SUBSYSTEM_NATIVE_WINDOWS"],
