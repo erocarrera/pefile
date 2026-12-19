@@ -1,0 +1,33 @@
+import struct
+
+import pefile
+from tests import _create_pe
+
+
+def test_relocate_image_unreadable_target_and_dir64_wrap():
+    """relocate_image() must not fail on relocation targets without file
+    data, and 64-bit fix-ups wrap around like 32-bit ones do.
+    """
+    data = bytearray(_create_pe(0x2000, 0x200))
+    opt_offset = 64 + 4 + 20
+    # IMAGE_DIRECTORY_ENTRY_BASERELOC (index 5): one block at RVA 0x1100.
+    struct.pack_into("<II", data, opt_offset + 0x60 + 5 * 8, 0x1100, 16)
+    # Block for page 0x1000:
+    #  - IMAGE_REL_BASED_DIR64 at 0x1000, a slot holding 0
+    #  - IMAGE_REL_BASED_HIGHLOW at 0x1800, inside the section's
+    #    VirtualSize but past its SizeOfRawData (no file data)
+    #  - IMAGE_REL_BASED_HIGHLOW at 0x1010, a regular target
+    struct.pack_into(
+        "<IIHHHH", data, 0x400 + 0x100,
+        0x1000, 16, (10 << 12) | 0x000, (3 << 12) | 0x800, (3 << 12) | 0x010, 0,
+    )
+    struct.pack_into("<Q", data, 0x400, 0)
+    struct.pack_into("<I", data, 0x410, 0x00401234)
+
+    pe = pefile.PE(data=bytes(data))
+    pe.relocate_image(0x00010000)
+
+    assert pe.get_qword_at_rva(0x1000) == (0x00010000 - 0x00400000) & 0xFFFFFFFFFFFFFFFF
+    assert pe.get_dword_at_rva(0x1010) == 0x00011234
+    assert "Relocation target at RVA 0x1800 can't be read" in pe.get_warnings()
+    assert pe.OPTIONAL_HEADER.ImageBase == 0x00010000
