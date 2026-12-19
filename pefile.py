@@ -7953,6 +7953,7 @@ class PE:
         ):
             return True
 
+        # https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/making-drivers-pageable
         return any(
             section.Name.lower().startswith(b"page") for section in self.sections
         ) and (
