@@ -7954,7 +7954,7 @@ class PE:
             return True
 
         return any(
-            {section.Name.lower().startswith(b"page") for section in self.sections}
+            section.Name.lower().startswith(b"page") for section in self.sections
         ) and (
             self.OPTIONAL_HEADER.Subsystem in (
                 SUBSYSTEM_TYPE["IMAGE_SUBSYSTEM_NATIVE"],
