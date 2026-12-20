@@ -3106,7 +3106,7 @@ class PE:
         """
 
         if fname is not None:
-            stat = Path(fname).stat()
+            stat = Path(os.fsdecode(fname)).stat()
             if stat.st_size == 0:
                 raise PEFormatError("The file is empty")
             fd = None
