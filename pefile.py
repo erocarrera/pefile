@@ -8118,6 +8118,21 @@ class PE:
         return cache_adjust_SectionAlignment(val, section_alignment, file_alignment)
 
 
+def is_pe(name=None, data=None):
+    """Return True if the file or data can be parsed as a Portable Executable.
+
+    Similar to `zipfile.is_zipfile`. Only the headers are parsed (`fast_load`),
+    so the check is cheap. Exactly one of `name` or `data` must be given.
+    Unreadable files and malformed images return False.
+    """
+
+    try:
+        with PE(name=name, data=data, fast_load=True):
+            return True
+    except (PEFormatError, OSError):
+        return False
+
+
 def main():
     if not sys.argv[1:]:
         print("pefile.py <filename>", "pefile.py exports <filename>", sep="\n")
