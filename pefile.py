@@ -5387,7 +5387,10 @@ class PE:
                             break
                         stringtable_offset = new_stringtable_offset
 
-                        if stringtable_offset >= stringfileinfo_struct.Length:
+                        if (
+                            stringtable_offset
+                            >= stringfileinfo_offset + stringfileinfo_struct.Length
+                        ):
                             break
 
             # Parse a VarFileInfo entry
@@ -5467,12 +5470,17 @@ class PE:
                                     var_string: f"{word1:#06x} {word2:#06x}"
                                 }
 
-                        var_offset = self.dword_align(
+                        new_var_offset = self.dword_align(
                             var_offset + var_struct.Length, version_struct.OffsetToData
                         )
 
-                        if var_offset <= var_offset + var_struct.Length:
+                        if (
+                            new_var_offset <= var_offset
+                            or new_var_offset
+                            >= stringfileinfo_offset + varfileinfo_struct.Length
+                        ):
                             break
+                        var_offset = new_var_offset
 
             # Increment and align the offset
             stringfileinfo_offset = self.dword_align(
