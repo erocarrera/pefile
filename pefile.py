@@ -5199,6 +5199,8 @@ class PE:
         self.VS_FIXEDFILEINFO.append(fixedfileinfo_struct)
 
         # Start parsing all the StringFileInfo and VarFileInfo structures
+        # All offsets below are from the start of the version information, but each
+        # Length is the size of one structure and its children
 
         # Get the first one
         stringfileinfo_offset = self.dword_align(
