@@ -1227,7 +1227,7 @@ class SectionStructure(Structure):
             if val:
                 self.__dict__["Characteristics"] |= SECTION_CHARACTERISTICS[name]
             else:
-                self.__dict__["Characteristics"] ^= SECTION_CHARACTERISTICS[name]
+                self.__dict__["Characteristics"] &= ~SECTION_CHARACTERISTICS[name]
 
         self.__dict__[name] = val
 
@@ -1964,7 +1964,7 @@ class UnwindInfo(StructureWithBitfields):
             if val:
                 self.__dict__["Flags"] |= UNWIND_INFO_FLAGS[name]
             else:
-                self.__dict__["Flags"] ^= UNWIND_INFO_FLAGS[name]
+                self.__dict__["Flags"] &= ~UNWIND_INFO_FLAGS[name]
         self.__dict__[name] = val
 
     def sizeof(self):
