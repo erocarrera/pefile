@@ -31,3 +31,28 @@ def test_relocate_image_unreadable_target_and_dir64_wrap():
     assert pe.get_dword_at_rva(0x1010) == 0x00011234
     assert "Relocation target at RVA 0x1800 can't be read" in pe.get_warnings()
     assert pe.OPTIONAL_HEADER.ImageBase == 0x00010000
+
+
+def test_word_and_qword_reads_fetch_only_their_size():
+    """relocate_image() reads every target, so a read must not copy the rest of
+    the section.
+    """
+    pe = pefile.PE(data=_create_pe(0x2000, 0x2000))
+    get_data = pe.get_data
+    lengths = []
+
+    def recording_get_data(*args):
+        data = get_data(*args)
+        lengths.append(len(data))
+        return data
+
+    pe.get_data = recording_get_data
+
+    # _create_pe fills the section with 0xCC
+    assert pe.get_word_at_rva(0x1000) == 0xCCCC
+    assert pe.get_qword_at_rva(0x1000) == 0xCCCCCCCCCCCCCCCC
+    assert lengths == [2, 8]
+
+    # A read that crosses the end of the raw data
+    assert pe.get_word_at_rva(0x2FFF) is None
+    assert pe.get_qword_at_rva(0x2FFF) is None
