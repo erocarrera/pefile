@@ -7470,7 +7470,7 @@ class PE:
         """
 
         try:
-            return self.get_word_from_data(self.get_data(rva)[:2], 0)
+            return self.get_word_from_data(self.get_data(rva, 2), 0)
         except PEFormatError:
             return None
 
@@ -7522,7 +7522,7 @@ class PE:
         """
 
         try:
-            return self.get_qword_from_data(self.get_data(rva)[:8], 0)
+            return self.get_qword_from_data(self.get_data(rva, 8), 0)
         except PEFormatError:
             return None
 
