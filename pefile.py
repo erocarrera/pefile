@@ -1629,7 +1629,10 @@ class ExportData(DataContainer):
             and hasattr(self, "name")
         ):
             if name == "ordinal":
-                self.pe.set_word_at_offset(self.ordinal_offset, val)
+                # The name ordinal table stores the ordinal without the Base
+                self.pe.set_word_at_offset(
+                    self.ordinal_offset, val - self.export_dir.Base
+                )
             elif name == "address":
                 self.pe.set_dword_at_offset(self.address_offset, val)
             elif name == "name":
@@ -5657,6 +5660,7 @@ class PE:
                 ExportData(
                     pe=self,
                     ordinal=export_dir.Base + symbol_ordinal,
+                    export_dir=export_dir,
                     ordinal_offset=self.get_offset_from_rva(
                         export_dir.AddressOfNameOrdinals + 2 * i
                     ),
