@@ -2847,6 +2847,7 @@ class PE:
             "I,GuardXFGTableDispatchFunctionPointer",
             "I,CastGuardOsDeterminedFailureMode",
             "I,GuardMemcpyFunctionPointer",
+            "I,UmaFunctionPointers",
         ),
     )
 
@@ -2905,6 +2906,7 @@ class PE:
             "Q,GuardXFGTableDispatchFunctionPointer",
             "Q,CastGuardOsDeterminedFailureMode",
             "Q,GuardMemcpyFunctionPointer",
+            "Q,UmaFunctionPointers",
         ),
     )
 
@@ -4163,15 +4165,22 @@ class PE:
             )
             return None
 
+        if (
+            load_config_dir_sz is None
+            or load_config_dir_sz < STRUCT_SIZEOF_TYPES["I"]
+        ):
+            # The size can't be read, or doesn't even cover the Size field
+            load_config_dir_sz = Structure(fmt).sizeof()
+
         # load config directory size can be less than represented by 'fmt' variable;
-        # generate truncated fmt corresponding to the load config directory size
+        # generate truncated fmt with the fields that fit entirely in that size
         fields_counter = 0
         cumulative_sz = 0
         for field in fmt[1]:
-            fields_counter += 1
             cumulative_sz += STRUCT_SIZEOF_TYPES[field.split(",")[0]]
-            if cumulative_sz == load_config_dir_sz:
+            if cumulative_sz > load_config_dir_sz:
                 break
+            fields_counter += 1
         fmt = fmt[0], fmt[1][:fields_counter]
 
         load_config = None
@@ -7854,6 +7863,11 @@ class PE:
                     and load_config.GuardMemcpyFunctionPointer
                 ):
                     load_config.GuardMemcpyFunctionPointer += relocation_difference
+                if (
+                    hasattr(load_config, "UmaFunctionPointers")
+                    and load_config.UmaFunctionPointers
+                ):
+                    load_config.UmaFunctionPointers += relocation_difference
 
     def verify_checksum(self):
         return self.OPTIONAL_HEADER.CheckSum == self.generate_checksum()
