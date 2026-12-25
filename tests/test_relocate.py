@@ -56,3 +56,23 @@ def test_word_and_qword_reads_fetch_only_their_size():
     # A read that crosses the end of the raw data
     assert pe.get_word_at_rva(0x2FFF) is None
     assert pe.get_qword_at_rva(0x2FFF) is None
+
+
+def test_relocate_image_guard_rf_pointers():
+    """Each Guard RF pointer of the load config is rebased exactly once."""
+    data = bytearray(_create_pe(0x2000, 0x400))
+    opt_offset = 64 + 4 + 20
+    # IMAGE_DIRECTORY_ENTRY_BASERELOC (index 5) and LOAD_CONFIG (index 10)
+    struct.pack_into("<II", data, opt_offset + 0x60 + 5 * 8, 0x1000, 12)
+    struct.pack_into("<II", data, opt_offset + 0x60 + 10 * 8, 0x1100, 0x94)
+    struct.pack_into("<IIHH", data, 0x400, 0x1000, 12, 0, 0)
+    struct.pack_into("<I", data, 0x500, 0x94)  # load config Size
+    struct.pack_into("<I", data, 0x500 + 0x84, 0x401000)  # FailureRoutinePointer
+    struct.pack_into("<I", data, 0x500 + 0x90, 0x401004)  # VerifyStackPointerPointer
+
+    pe = pefile.PE(data=bytes(data))
+    pe.relocate_image(0x500000)
+
+    load_config = pe.DIRECTORY_ENTRY_LOAD_CONFIG.struct
+    assert load_config.GuardRFFailureRoutineFunctionPointer == 0x501000
+    assert load_config.GuardRFVerifyStackPointerFunctionPointer == 0x501004
