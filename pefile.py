@@ -5609,17 +5609,12 @@ class PE:
 
             symbol_name_address = self.get_dword_from_data(address_of_names, i)
             if symbol_name_address is None:
-                max_failed_entries_before_giving_up -= 1
-                if max_failed_entries_before_giving_up <= 0:
-                    export_parsing_loop_completed_normally = False
-                    break
+                export_parsing_loop_completed_normally = False
+                break
 
             symbol_name = self.get_string_at_rva(
                 symbol_name_address, MAX_SYMBOL_NAME_LENGTH
             )
-            if not is_valid_function_name(symbol_name, relax_allowed_characters=True):
-                export_parsing_loop_completed_normally = False
-                break
             try:
                 symbol_name_offset = self.get_offset_from_rva(symbol_name_address)
             except PEFormatError:
@@ -5652,6 +5647,10 @@ class PE:
                     "Assuming corrupt."
                 )
                 break
+
+            if not is_valid_function_name(symbol_name, relax_allowed_characters=True):
+                export_parsing_loop_completed_normally = False
+                continue
 
             exports.append(
                 ExportData(
