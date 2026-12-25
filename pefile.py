@@ -544,6 +544,9 @@ sublang = [
     ("SUBLANG_ENGLISH_TRINIDAD", 0x0B),
     ("SUBLANG_ENGLISH_ZIMBABWE", 0x0C),
     ("SUBLANG_ENGLISH_PHILIPPINES", 0x0D),
+    ("SUBLANG_ENGLISH_INDIA", 0x10),
+    ("SUBLANG_ENGLISH_MALAYSIA", 0x11),
+    ("SUBLANG_ENGLISH_SINGAPORE", 0x12),
     ("SUBLANG_FRENCH", 0x01),
     ("SUBLANG_FRENCH_BELGIAN", 0x02),
     ("SUBLANG_FRENCH_CANADIAN", 0x03),
@@ -570,6 +573,12 @@ sublang = [
     ("SUBLANG_PORTUGUESE_BRAZILIAN", 0x01),
     ("SUBLANG_SERBIAN_LATIN", 0x02),
     ("SUBLANG_SERBIAN_CYRILLIC", 0x03),
+    ("SUBLANG_SERBIAN_BOSNIA_HERZEGOVINA_LATIN", 0x06),
+    ("SUBLANG_SERBIAN_BOSNIA_HERZEGOVINA_CYRILLIC", 0x07),
+    ("SUBLANG_SERBIAN_SERBIA_LATIN", 0x09),
+    ("SUBLANG_SERBIAN_SERBIA_CYRILLIC", 0x0A),
+    ("SUBLANG_SERBIAN_MONTENEGRO_LATIN", 0x0B),
+    ("SUBLANG_SERBIAN_MONTENEGRO_CYRILLIC", 0x0C),
     ("SUBLANG_SPANISH", 0x01),
     ("SUBLANG_SPANISH_MEXICAN", 0x02),
     ("SUBLANG_SPANISH_MODERN", 0x03),
@@ -627,8 +636,12 @@ def get_sublang_name_for_lang(lang_value, sublang_value):
         # return that
         if lang_name in sublang_name:
             return sublang_name
-    # otherwise return the first sublang name
-    return SUBLANG.get(sublang_value, ["*unknown*"])[0]
+    # otherwise only the names shared by all languages make sense, any other
+    # name with the same value belongs to a different language
+    sublang_name = SUBLANG.get(sublang_value, ["*unknown*"])[0]
+    if sublang_name in {"SUBLANG_NEUTRAL", "SUBLANG_DEFAULT", "SUBLANG_SYS_DEFAULT"}:
+        return sublang_name
+    return "*unknown*"
 
 
 # Ange Albertini's code to process resources' strings
