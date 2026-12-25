@@ -7194,11 +7194,13 @@ class PE:
 
                 bound_imp_desc_dict.update(bound_imp_desc.struct.dump_dict())
                 bound_imp_desc_dict["DLL"] = bound_imp_desc.name
+                bound_imp_desc_dict["Forwarder refs"] = []
 
                 for bound_imp_ref in bound_imp_desc.entries:
                     bound_imp_ref_dict = {}
                     bound_imp_ref_dict.update(bound_imp_ref.struct.dump_dict())
                     bound_imp_ref_dict["DLL"] = bound_imp_ref.name
+                    bound_imp_desc_dict["Forwarder refs"].append(bound_imp_ref_dict)
 
         if hasattr(self, "DIRECTORY_ENTRY_DELAY_IMPORT"):
             dump_dict["Delay Imported symbols"] = []

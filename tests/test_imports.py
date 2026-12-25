@@ -1,7 +1,9 @@
+import struct
+
 import pytest
 
 import pefile
-from tests import PE_32, PE_64
+from tests import PE_32, PE_64, _create_pe
 
 
 class TestImportRepetitionLimit:
@@ -60,3 +62,27 @@ class TestImportRename:
 
             imports[0].name = b"Sleep"
             assert pe.get_string_at_rva(address + len(hint)) == b"Sleep"
+
+
+class TestBoundImports:
+    def test_dump_dict_includes_forwarder_refs(self):
+        """dump_dict() must list the forwarder references, as dump_info() does."""
+        table_offset = 0x300  # bound imports are stored in the headers
+        table = (
+            struct.pack("<IHH", 1, 24, 1)  # KERNEL32.dll, one forwarder reference
+            + struct.pack("<IHH", 2, 37, 0)  # NTDLL.dll
+            + bytes(8)
+            + b"KERNEL32.dll\x00NTDLL.dll\x00"
+        )
+        data = bytearray(_create_pe(0x1000, 0x1000))
+        data[table_offset : table_offset + len(table)] = table
+        directory = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_BOUND_IMPORT"]
+        # The DataDirectory array starts at file offset 0xB8.
+        struct.pack_into("<II", data, 0xB8 + directory * 8, table_offset, len(table))
+
+        with pefile.PE(data=bytes(data)) as pe:
+            assert "DLL: NTDLL.dll" in pe.dump_info()
+            (descriptor,) = pe.dump_dict()["Bound imports"]
+
+        assert descriptor["DLL"] == b"KERNEL32.dll"
+        assert [ref["DLL"] for ref in descriptor["Forwarder refs"]] == [b"NTDLL.dll"]
