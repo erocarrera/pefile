@@ -1,3 +1,5 @@
+import pytest
+
 import pefile
 from tests import PE_32, PE_64
 
@@ -85,3 +87,43 @@ class TestExports:
             exports.append((exp.ordinal, name))
 
         assert exports == EXPECT_NAMES
+
+    @pytest.mark.parametrize("base", [1, 5])
+    def test_assign_export_ordinal(self, base):
+        """The name ordinal table must be written without the export Base."""
+        data = bytearray(PE_32)
+        # Give each function its own address so that a moved name is visible
+        for idx in range(len(EXPECT_NAMES)):
+            data[0x218 + 4 * idx] = idx + 1
+        pe = pefile.PE(data=data)
+        pe.DIRECTORY_ENTRY_EXPORT.struct.Base = base
+        pe = pefile.PE(data=pe.write())
+
+        def exports(pe):
+            return [(s.ordinal, s.name, s.address) for s in pe.DIRECTORY_ENTRY_EXPORT.symbols]
+
+        before = exports(pe)
+        assert before[0][:2] == (base, b"TST!")
+
+        for symbol in pe.DIRECTORY_ENTRY_EXPORT.symbols:
+            symbol.ordinal = symbol.ordinal
+        assert exports(pefile.PE(data=pe.write())) == before
+
+        # Point the first name at the function of the second one
+        pe.DIRECTORY_ENTRY_EXPORT.symbols[0].ordinal = base + 1
+        symbol = pefile.PE(data=pe.write()).DIRECTORY_ENTRY_EXPORT.symbols[0]
+        assert (symbol.ordinal, symbol.name, symbol.address) == (base + 1, b"TST!", before[1][2])
+
+    def test_assign_export_ordinal_after_base_change(self):
+        """The setter must use the Base that write() puts into the file."""
+        data = bytearray(PE_32)
+        for idx in range(len(EXPECT_NAMES)):
+            data[0x218 + 4 * idx] = idx + 1
+        pe = pefile.PE(data=data)
+        address = pe.DIRECTORY_ENTRY_EXPORT.symbols[1].address
+
+        pe.DIRECTORY_ENTRY_EXPORT.struct.Base = 0
+        pe.DIRECTORY_ENTRY_EXPORT.symbols[1].ordinal = 1
+
+        symbol = pefile.PE(data=pe.write()).DIRECTORY_ENTRY_EXPORT.symbols[1]
+        assert (symbol.ordinal, symbol.address) == (1, address)
