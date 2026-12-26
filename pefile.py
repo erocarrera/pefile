@@ -21,6 +21,7 @@ __author__ = "Ero Carrera"
 __version__ = "2024.8.26"
 __contact__ = "ero.carrera@gmail.com"
 
+import argparse
 import codecs
 import contextlib
 import copy
@@ -8140,19 +8141,67 @@ class PE:
         return cache_adjust_SectionAlignment(val, section_alignment, file_alignment)
 
 
-def main():
-    if not sys.argv[1:]:
-        print("pefile.py <filename>", "pefile.py exports <filename>", sep="\n")
-    elif sys.argv[1] == "exports":
-        if not sys.argv[2:]:
-            sys.exit("error: <filename> required")
-        pe = PE(sys.argv[2])
+def _build_arg_parser():
+    """Build the argument parser for the pefile.py command line interface."""
+    parser = argparse.ArgumentParser(
+        prog="pefile.py",
+        description=(
+            "Inspect a Portable Executable (PE) file. By default the full "
+            "structure (DOS/PE headers, sections, imports, exports and "
+            "resources) is dumped; the 'exports' command lists only the "
+            "exported symbols."
+        ),
+        epilog=(
+            "examples:\n"
+            "  pefile.py sample.exe\n"
+            "  pefile.py dump sample.exe\n"
+            "  pefile.py exports sample.exe"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="{dump,exports}")
+
+    dump_parser = subparsers.add_parser(
+        "dump",
+        help="dump the PE headers, sections, imports, exports and resources (default)",
+        description=(
+            "Dump the PE headers, sections, imports, exports, resources and "
+            "other directories of <filename> using PE.dump_info()."
+        ),
+    )
+    dump_parser.add_argument("filename", help="path to the PE file to inspect")
+
+    exports_parser = subparsers.add_parser(
+        "exports",
+        help="list the exported symbols of a PE file",
+        description=(
+            "List the exported symbols of <filename> one per line as "
+            "'<address> <name> <ordinal>'."
+        ),
+    )
+    exports_parser.add_argument("filename", help="path to the PE file to inspect")
+    return parser
+
+
+def main(argv=None):
+    """Run the pefile.py command line interface."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = _build_arg_parser()
+    if not argv:
+        parser.print_help()
+        return
+    if argv[0] not in ("dump", "exports") and not argv[0].startswith("-"):
+        # Backwards compatibility: pefile.py <filename> dumps the file.
+        argv.insert(0, "dump")
+    args = parser.parse_args(argv)
+    if args.command == "exports":
+        pe = PE(args.filename)
         for exp in pe.DIRECTORY_ENTRY_EXPORT.symbols:
             print(
                 hex(pe.OPTIONAL_HEADER.ImageBase + exp.address), exp.name, exp.ordinal
             )
     else:
-        print(PE(sys.argv[1]).dump_info())
+        print(PE(args.filename).dump_info())
 
 
 if __name__ == "__main__":
