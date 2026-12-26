@@ -4172,8 +4172,8 @@ class PE:
             # The size can't be read, or doesn't even cover the Size field
             load_config_dir_sz = Structure(fmt).sizeof()
 
-        # load config directory size can be less than represented by 'fmt' variable;
-        # generate truncated fmt with the fields that fit entirely in that size
+        # The load config directory can have fewer fields than the format has;
+        # truncate to the fields that fit entirely in that size
         fields_counter = 0
         cumulative_sz = 0
         for field in fmt[1]:
