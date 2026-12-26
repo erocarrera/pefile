@@ -4387,7 +4387,17 @@ class PE:
 
             override_rvas = []
             for _ in range(func_info.RvaSize // 4):
-                override_rvas.append(struct.unpack("<I", self.get_data(rva, 4))[0])
+                try:
+                    data = self.get_data(rva, 4)
+                except PEFormatError:
+                    data = b""
+                if len(data) < 4:
+                    self.__warnings.append(
+                        "Invalid function override RVA list. "
+                        f"Can't read data at RVA: {rva:#x}"
+                    )
+                    return func_relocs, bdd_relocs
+                override_rvas.append(struct.unpack("<I", data)[0])
                 rva += 4
 
             relocations = self.parse_image_base_relocation_list(
