@@ -8131,11 +8131,13 @@ class PE:
         return self.__data__[:]
 
     def adjust_PointerToRawData(self, val):
-        # The alignment factor (in bytes) that is used to align the raw data of sections in
-        # the image file. The value should be a power of 2 between 512 and 64 K, inclusive.
-        # The default is 512. If the SectionAlignment is less than the architecture's page
-        # size, then FileAlignment must match SectionAlignment.
-        # https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#optional-header-windows-specific-fields-image-only
+        """The alignment factor (in bytes) that is used to align the raw data of sections in
+        the image file. The value should be a power of 2 between 512 and 64 K, inclusive.
+        The default is 512. If the SectionAlignment is less than the architecture's page
+        size, then FileAlignment must match SectionAlignment.
+        https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#optional-header-windows-specific-fields-image-only
+
+        """
         if self.OPTIONAL_HEADER.FileAlignment >= MIN_VALID_FILE_ALIGNMENT:
             # If it's not a power of two, report it:
             if (
@@ -8156,6 +8158,16 @@ class PE:
         # 0x160 / VirtualAddress 0x1a0, and rounding that down to 0 sends the
         # resource directory RVA->offset lookup into the MZ header.
         if self.OPTIONAL_HEADER.SectionAlignment < 0x1000:
+            return val
+
+        # The Windows loader rejects images whose FileAlignment is neither a
+        # multiple of the sector size nor equal to the SectionAlignment, whether
+        # or not PointerToRawData is rounded. So there is no Windows behaviour
+        # to mirror and the sector rounding below doesn't apply. Such images are
+        # common outside Windows, e.g. UEFI binaries with FileAlignment 0x20 and
+        # SectionAlignment 0x1000, whose loaders use PointerToRawData as is.
+        # Rounding it down there makes RVA to offset lookups read the wrong data.
+        if 0 < self.OPTIONAL_HEADER.FileAlignment < MIN_VALID_FILE_ALIGNMENT:
             return val
 
         # (val // SECTOR_SIZE) * SECTOR_SIZE
