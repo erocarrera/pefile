@@ -1240,11 +1240,11 @@ class SectionStructure(Structure):
             # Set the section's flags according to the Characteristics member
             set_flags(self, val, section_flags)
 
-        elif "IMAGE_SCN_" in name and hasattr(self, name):
+        elif name.startswith("IMAGE_SCN_") and hasattr(self, name):
             if val:
                 self.__dict__["Characteristics"] |= SECTION_CHARACTERISTICS[name]
             else:
-                self.__dict__["Characteristics"] ^= SECTION_CHARACTERISTICS[name]
+                self.__dict__["Characteristics"] &= ~SECTION_CHARACTERISTICS[name]
 
         self.__dict__[name] = val
 
@@ -1981,7 +1981,7 @@ class UnwindInfo(StructureWithBitfields):
             if val:
                 self.__dict__["Flags"] |= UNWIND_INFO_FLAGS[name]
             else:
-                self.__dict__["Flags"] ^= UNWIND_INFO_FLAGS[name]
+                self.__dict__["Flags"] &= ~UNWIND_INFO_FLAGS[name]
         self.__dict__[name] = val
 
     def sizeof(self):
