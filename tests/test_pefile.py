@@ -382,6 +382,32 @@ class TestPEFile:
         bss_region = image[va + raw_size:va + vsize]
         assert bss_region == b"\x00" * (vsize - raw_size), "BSS region (VirtualSize - SizeOfRawData) must be zero-padded"
 
+    def test_virtual_size_zero_padding_is_bounded(self):
+        """A bogus VirtualSize must not make the mapped image huge.
+
+        VirtualSize is read from the section header and can be up to 4 GiB.
+        The BSS zero-padding has to stay within max_virtual_address, the
+        same limit that already applies to VirtualAddress.
+        """
+        raw_size = 0x200
+        pe = pefile.PE(data=_create_pe(0x01000000, raw_size))
+        va = pe.sections[0].VirtualAddress
+
+        image = pe.get_memory_mapped_image(max_virtual_address=0x2000)
+        assert len(image) == 0x2000
+        assert image[va:va + raw_size] == b"\xcc" * raw_size
+        assert image[va + raw_size:] == b"\x00" * (0x2000 - va - raw_size)
+
+        # With the default limit a VirtualSize below it is still honoured.
+        image = pe.get_memory_mapped_image()
+        assert len(image) == va + 0x01000000
+
+        # Raw data crossing max_virtual_address is not truncated.
+        pe = pefile.PE(data=_create_pe(0x01000000, 0x2000))
+        image = pe.get_memory_mapped_image(max_virtual_address=0x2000)
+        assert len(image) == va + 0x2000
+        assert image[va:] == b"\xcc" * 0x2000
+
     def test_section_get_data_before_raw_data_start_returns_empty(self):
         """Requests for addresses below the section's raw data must not wrap.
 
@@ -664,6 +690,25 @@ class TestPEFile:
         pe = pefile.PE(data=data)
         pe.merge_modified_section_data()
         assert bytes(pe.__data__) == data
+
+    def test_small_file_alignment_section_pointer_to_raw_data(self):
+        # Issue #421: UEFI images can have FileAlignment 0x20 with
+        # SectionAlignment 0x1000. The Windows loader rejects those, so their
+        # PointerToRawData must not be rounded down to a sector boundary.
+        # Rounding 0x240 down to 0x200 made RVA->offset lookups (e.g. for the
+        # debug directory) read unrelated data.
+        # https://github.com/erocarrera/pefile/issues/421
+        data = bytearray(_create_pe(0x200, 0x200))
+        opt_offset = 64 + 4 + 20
+        section_offset = opt_offset + 0xE0
+        struct.pack_into("<I", data, opt_offset + 0x24, 0x20)  # FileAlignment
+        struct.pack_into("<I", data, section_offset + 20, 0x240)  # PointerToRawData
+        data[0x240:0x244] = b"UEFI"
+
+        pe = pefile.PE(data=bytes(data))
+        assert pe.sections[0].get_PointerToRawData_adj() == 0x240
+        assert pe.get_offset_from_rva(0x1000) == 0x240
+        assert pe.get_data(0x1000, 4) == b"UEFI"
 
     def test_page_section_with_header_import_rva(self):
         """Issue #273: PAGE section with write+execute flags triggers is_driver()

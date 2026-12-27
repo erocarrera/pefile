@@ -5,18 +5,19 @@ import pefile
 from tests import _create_pe
 
 
+def version_block(key, value=b"", value_length=0, children=b""):
+    data = struct.pack("<HHH", 0, value_length, 1)
+    data += key.encode("utf-16le") + b"\0\0"
+    data += b"\0" * (-len(data) % 4) + value
+    data += b"\0" * (-len(data) % 4) + children
+    return struct.pack("<H", len(data)) + data[2:]
+
+
 class TestVersion:
     def test_write_shorter_version_string_is_nul_padded(self):
         """A StringTable value set to something shorter must not leave the tail
         of the old value in the file, and must not touch what follows it.
         """
-
-        def version_block(key, value=b"", value_length=0, children=b""):
-            data = struct.pack("<HHH", 0, value_length, 1)
-            data += key.encode("utf-16le") + b"\0\0"
-            data += b"\0" * (-len(data) % 4) + value
-            data += b"\0" * (-len(data) % 4) + children
-            return struct.pack("<H", len(data)) + data[2:]
 
         # A non-ASCII value: 9 UTF-16 code units but 10 bytes in UTF-8.
         value = "Notepad \u00a9"
@@ -47,3 +48,41 @@ class TestVersion:
         value_offset = entries.entries_offsets[b"FileDescription"][1]
         assert written[value_offset : value_offset + 20] == b"H\0i\0" + bytes(16)
         assert written[offset + len(info) : offset + len(info) + 4] == b"KEEP"
+
+    def test_all_languages_are_read(self):
+        """Every StringTable and every Var is read, whichever of StringFileInfo
+        and VarFileInfo comes first.
+        """
+
+        def string_table(lang, value):
+            data = value.encode("utf-16le") + b"\0\0"
+            string = version_block("ProductName", data, len(value) + 1)
+            return version_block(lang, children=string)
+
+        strings = version_block(
+            "StringFileInfo",
+            children=string_table("040904B0", "Notepad") + string_table("040704B0", "Editor"),
+        )
+        translations = version_block(
+            "VarFileInfo",
+            children=version_block("Translation", struct.pack("<HH", 0x409, 0x4B0), 4)
+            + version_block("Translation", struct.pack("<HH", 0x407, 0x4B0), 4),
+        )
+        fixed = struct.pack("<II", 0xFEEF04BD, 0x10000) + bytes(44)
+
+        for children in (strings + translations, translations + strings):
+            info = version_block("VS_VERSION_INFO", fixed, len(fixed), children=children)
+            data = bytearray(_create_pe(0x1000, 0x1000))
+            data[0xC00 : 0xC00 + len(info)] = info  # RVA 0x1800
+            pe = pefile.PE(data=bytes(data))
+            pe.parse_version_information(SimpleNamespace(OffsetToData=0x1800, Size=len(info)))
+
+            infos = {entry.Key: entry for entry in pe.FileInfo[0]}
+            assert [(table.LangID, table.entries) for table in infos[b"StringFileInfo"].StringTable] == [
+                (b"040904B0", {b"ProductName": b"Notepad"}),
+                (b"040704B0", {b"ProductName": b"Editor"}),
+            ]
+            assert [var.entry for var in infos[b"VarFileInfo"].Var] == [
+                {b"Translation": "0x0409 0x04b0"},
+                {b"Translation": "0x0407 0x04b0"},
+            ]
