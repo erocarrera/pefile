@@ -665,6 +665,25 @@ class TestPEFile:
         pe.merge_modified_section_data()
         assert bytes(pe.__data__) == data
 
+    def test_small_file_alignment_section_pointer_to_raw_data(self):
+        # Issue #421: UEFI images can have FileAlignment 0x20 with
+        # SectionAlignment 0x1000. The Windows loader rejects those, so their
+        # PointerToRawData must not be rounded down to a sector boundary.
+        # Rounding 0x240 down to 0x200 made RVA->offset lookups (e.g. for the
+        # debug directory) read unrelated data.
+        # https://github.com/erocarrera/pefile/issues/421
+        data = bytearray(_create_pe(0x200, 0x200))
+        opt_offset = 64 + 4 + 20
+        section_offset = opt_offset + 0xE0
+        struct.pack_into("<I", data, opt_offset + 0x24, 0x20)  # FileAlignment
+        struct.pack_into("<I", data, section_offset + 20, 0x240)  # PointerToRawData
+        data[0x240:0x244] = b"UEFI"
+
+        pe = pefile.PE(data=bytes(data))
+        assert pe.sections[0].get_PointerToRawData_adj() == 0x240
+        assert pe.get_offset_from_rva(0x1000) == 0x240
+        assert pe.get_data(0x1000, 4) == b"UEFI"
+
     def test_page_section_with_header_import_rva(self):
         """Issue #273: PAGE section with write+execute flags triggers is_driver()
         during parse_sections() before PE.header was assigned.
