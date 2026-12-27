@@ -1610,7 +1610,8 @@ class ExportDirData(DataContainer):
 class ExportData(DataContainer):
     """Holds exported symbols' information.
 
-    ordinal:    ordinal of the symbol
+    ordinal:    ordinal of the symbol, including the Base of the
+                export directory
     address:    address of the symbol
     name:       name of the symbol (None if the symbol is
                 exported by ordinal only)
@@ -1625,11 +1626,12 @@ class ExportData(DataContainer):
         if (
             hasattr(self, "ordinal")
             and hasattr(self, "address")
-            and hasattr(self, "forwarder")
             and hasattr(self, "name")
+            and hasattr(self, "forwarder")
         ):
             if name == "ordinal":
-                # The name ordinal table stores the ordinal without the Base
+                # The name ordinal table stores the index, the ordinal with the Base
+                # subtracted
                 self.pe.set_word_at_offset(
                     self.ordinal_offset, val - self.export_dir.Base
                 )
@@ -5659,8 +5661,8 @@ class PE:
             exports.append(
                 ExportData(
                     pe=self,
-                    ordinal=export_dir.Base + symbol_ordinal,
                     export_dir=export_dir,
+                    ordinal=export_dir.Base + symbol_ordinal,
                     ordinal_offset=self.get_offset_from_rva(
                         export_dir.AddressOfNameOrdinals + 2 * i
                     ),
