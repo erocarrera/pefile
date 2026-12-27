@@ -45,7 +45,7 @@ def create_pe(template, size):
 def test_fields_beyond_size_are_not_parsed(template, size, parsed_size):
     """Only the fields entirely covered by Size are parsed.
 
-    See https://github.com/erocarrera/pefile/issues/220
+    https://github.com/erocarrera/pefile/issues/220
     """
     data, _ = create_pe(template, size)
     with pefile.PE(data=bytes(data)) as pe:
