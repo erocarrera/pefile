@@ -244,6 +244,10 @@ class SignatureDatabase:
             # Load the corresponding tree of signatures
             signatures = self.signature_tree_eponly_true
 
+        else:
+            signatures = self.signature_tree_eponly_false
+            scan_addresses = range(len(data))
+
         # For each start address, check if any signature matches
         matches = []
         for idx in scan_addresses:

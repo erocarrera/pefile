@@ -64,3 +64,8 @@ class TestNibbleWildcards:
         assert database.match_data(b"A\xffB") == (0, [["sample"]])
         assert database.match_data(b"A\xffC") == []
         assert database.match_data(b"A\xff") == []
+
+    def test_match_data_at_any_offset(self):
+        database = peutils.SignatureDatabase(data="[sample]\nsignature = 4D 5A\nep_only = false\n")
+        assert database.match_data(b"xxMZ", ep_only=False) == [(2, [["sample"]])]
+        assert database.match_data(b"xxxx", ep_only=False) == []
