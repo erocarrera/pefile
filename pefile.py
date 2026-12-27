@@ -8135,7 +8135,7 @@ class PE:
         the image file. The value should be a power of 2 between 512 and 64 K, inclusive.
         The default is 512. If the SectionAlignment is less than the architecture's page
         size, then FileAlignment must match SectionAlignment.
-        https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#optional-header-windows-specific-fields-image-only
+        https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#optional-header-windows-specific-fields-image-only.
 
         """
         if self.OPTIONAL_HEADER.FileAlignment >= MIN_VALID_FILE_ALIGNMENT:
