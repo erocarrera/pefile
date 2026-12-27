@@ -2962,6 +2962,7 @@ class PE:
         max_repeated_symbol=_POSITIONAL_ARGUMENT_UNSET,
         max_offset=0x10000000,
         max_repeated_import_addresses=15,
+        skip_parse=False,
     ):
 
         if positional_deprecated:
@@ -3040,6 +3041,9 @@ class PE:
             4: PE.__IMAGE_INDIR_CONTROL_TRANSFER_DYNAMIC_RELOCATION_format__,
             5: PE.__IMAGE_SWITCHTABLE_BRANCH_DYNAMIC_RELOCATION_format__,
         }
+
+        if skip_parse:
+            return
 
         try:
             self.__parse__(name, data, fast_load, max_offset)
