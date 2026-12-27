@@ -7861,7 +7861,7 @@ class PE:
                     hasattr(load_config, "GuardRFFailureRoutineFunctionPointer")
                     and load_config.GuardRFFailureRoutineFunctionPointer
                 ):
-                    load_config.GuardRFVerifyStackPointerFunctionPointer += (
+                    load_config.GuardRFFailureRoutineFunctionPointer += (
                         relocation_difference
                     )
                 if (
