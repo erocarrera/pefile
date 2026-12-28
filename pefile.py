@@ -7214,8 +7214,7 @@ class PE:
                         if hasattr(entry, "StringTable"):
                             for st_entry in entry.StringTable:
                                 file_info.append(st_entry.dump_dict())
-                                # One dictionary per table: each language has
-                                # the same keys
+                                # One dictionary per table: each language has the same keys
                                 stringtable_dict = {"LangID": st_entry.LangID}
                                 for str_entry in st_entry.entries.items():
                                     stringtable_dict[str_entry[0]] = str_entry[1]
