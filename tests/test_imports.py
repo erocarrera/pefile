@@ -86,3 +86,38 @@ class TestBoundImports:
 
         assert descriptor["DLL"] == b"KERNEL32.dll"
         assert [ref["DLL"] for ref in descriptor["Forwarder refs"]] == [b"NTDLL.dll"]
+
+
+class TestImportsDumpDict:
+    @staticmethod
+    def pe_with_import(thunk, dll=b"WS2_32.dll"):
+        """Build a PE32 importing one symbol from ``dll`` through ``thunk``."""
+        rva = 0x1000  # the section starts at RVA 0x1000, file offset 0x400
+        table = bytearray(0x220)
+        # IMAGE_IMPORT_DESCRIPTOR followed by the null terminator
+        struct.pack_into("<IIIII", table, 0, rva + 0x100, 0, 0, rva + 0x200, rva + 0x180)
+        struct.pack_into("<I", table, 0x100, thunk)  # OriginalFirstThunk
+        struct.pack_into("<I", table, 0x180, thunk)  # FirstThunk
+        table[0x200 : 0x200 + len(dll) + 1] = dll + b"\x00"
+        data = bytearray(_create_pe(0x1000, 0x1000))
+        data[0x400 : 0x400 + len(table)] = table
+        directory = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]
+        # The DataDirectory array starts at file offset 0xB8.
+        struct.pack_into("<II", data, 0xB8 + directory * 8, rva, 40)
+        return bytes(data)
+
+    def test_dump_dict_keeps_name_of_import_by_ordinal(self):
+        """An ordinal import resolved through ordlookup keeps its name, as in dump_info()."""
+        with pefile.PE(data=self.pe_with_import(0x80000000 | 23)) as pe:
+            assert "WS2_32.dll.socket Ordinal[23] (Imported by Ordinal)" in pe.dump_info()
+            ((_, symbol),) = pe.dump_dict()["Imported symbols"]
+
+        assert symbol == {"DLL": b"WS2_32.dll", "Ordinal": 23, "Name": b"socket"}
+
+    def test_dump_dict_import_by_ordinal_without_name(self):
+        """An ordinal from a DLL that ordlookup does not cover has no Name key."""
+        with pefile.PE(data=self.pe_with_import(0x80000000 | 7, dll=b"CUSTOM.dll")) as pe:
+            assert "CUSTOM.dll Ordinal[7] (Imported by Ordinal)" in pe.dump_info()
+            ((_, symbol),) = pe.dump_dict()["Imported symbols"]
+
+        assert symbol == {"DLL": b"CUSTOM.dll", "Ordinal": 7}

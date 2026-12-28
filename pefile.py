@@ -7260,6 +7260,9 @@ class PE:
                     if symbol.import_by_ordinal is True:
                         symbol_dict["DLL"] = module.dll
                         symbol_dict["Ordinal"] = symbol.ordinal
+                        # The name ordlookup resolved, which dump_info() also shows.
+                        if symbol.name is not None:
+                            symbol_dict["Name"] = symbol.name
                     else:
                         symbol_dict["DLL"] = module.dll
                         symbol_dict["Name"] = symbol.name
