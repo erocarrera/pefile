@@ -86,3 +86,31 @@ class TestVersion:
                 {b"Translation": "0x0409 0x04b0"},
                 {b"Translation": "0x0407 0x04b0"},
             ]
+
+    def test_dump_dict_keeps_the_strings_of_every_language(self):
+        """dump_dict() must list the strings of each StringTable, as dump_info()
+        does, not only those of the last one.
+        """
+
+        def string_table(lang, value):
+            data = value.encode("utf-16le") + b"\0\0"
+            string = version_block("ProductName", data, len(value) + 1)
+            return version_block(lang, children=string)
+
+        strings = version_block(
+            "StringFileInfo",
+            children=string_table("040904B0", "Notepad") + string_table("040704B0", "Editor"),
+        )
+        fixed = struct.pack("<II", 0xFEEF04BD, 0x10000) + bytes(44)
+        info = version_block("VS_VERSION_INFO", fixed, len(fixed), children=strings)
+        data = bytearray(_create_pe(0x1000, 0x1000))
+        data[0xC00 : 0xC00 + len(info)] = info  # RVA 0x1800
+        pe = pefile.PE(data=bytes(data))
+        pe.parse_version_information(SimpleNamespace(OffsetToData=0x1800, Size=len(info)))
+
+        (version_info,) = pe.dump_dict()["Version Information"]
+        file_info = version_info[-1]
+        assert [item for item in file_info if "LangID" in item] == [
+            {"LangID": b"040904B0", b"ProductName": b"Notepad"},
+            {"LangID": b"040704B0", b"ProductName": b"Editor"},
+        ]
