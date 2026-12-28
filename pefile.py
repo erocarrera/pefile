@@ -7484,7 +7484,8 @@ class PE:
         to the given RVA.
 
         Return True if successful, False otherwise. It can fail if the
-        offset is outside the file's boundaries.
+        offset is outside the file's boundaries, or if the RVA is in a section
+        and part of the data would fall outside its raw data.
         """
 
         if not isinstance(data, bytes):
@@ -7493,6 +7494,28 @@ class PE:
         offset = self.get_physical_by_rva(rva)
         if not offset:
             return False
+
+        # A section can be larger in memory than in the file, the loader fills
+        # the rest with zeros. The offset computed for an RVA there belongs to
+        # something else, so every byte must be in the raw data of a section.
+        section = self.get_section_by_rva(rva)
+        if section:
+            done = section.PointerToRawData + section.SizeOfRawData - offset
+            while done < len(data):
+                # The write may go on into the next section if that one follows
+                # both in memory and in the file.
+                section = self.get_section_by_rva(rva + done)
+                if (
+                    not section
+                    or section.get_offset_from_rva(rva + done) != offset + done
+                ):
+                    return False
+                stored = (
+                    section.PointerToRawData + section.SizeOfRawData - offset - done
+                )
+                if stored <= 0:
+                    return False
+                done += stored
 
         return self.set_bytes_at_offset(offset, data)
 
