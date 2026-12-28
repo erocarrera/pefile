@@ -261,6 +261,9 @@ class TestPEFile:
         pe = pefile.PE(data=bytes(data))
         assert pe.DIRECTORY_ENTRY_DEBUG[0].entry is not None
         assert "IMAGE_DLLCHARACTERISTICS_EX_CET_COMPAT" in pe.dump_info()
+        (dbg_dict,) = pe.dump_dict()["Debug information"]
+        assert dbg_dict["Entry"]["Structure"] == "IMAGE_DEBUG_EX_DLLCHARACTERISTICS"
+        assert dbg_dict["Entry"]["ExDllCharacteristics"]["Value"] == 1
         pe.close()
 
     def test_old_style_delay_import_phmod(self):
