@@ -7212,13 +7212,13 @@ class PE:
                         file_info.append(entry.dump_dict())
 
                         if hasattr(entry, "StringTable"):
-                            stringtable_dict = {}
                             for st_entry in entry.StringTable:
                                 file_info.append(st_entry.dump_dict())
-                                stringtable_dict["LangID"] = st_entry.LangID
+                                # One dictionary per table: each language has the same keys
+                                stringtable_dict = {"LangID": st_entry.LangID}
                                 for str_entry in st_entry.entries.items():
                                     stringtable_dict[str_entry[0]] = str_entry[1]
-                            file_info.append(stringtable_dict)
+                                file_info.append(stringtable_dict)
 
                         elif hasattr(entry, "Var"):
                             for var_entry in entry.Var:
