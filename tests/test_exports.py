@@ -61,6 +61,17 @@ class TestExports:
         assert pe.DIRECTORY_ENTRY_EXPORT.symbols[0].name == b"XY"
         assert pe.DIRECTORY_ENTRY_EXPORT.symbols[1].name == b'TST"'
 
+    def test_invalid_name_keeps_the_others(self):
+        """An invalid name must not hide the names after it."""
+        data = bytearray(PE_32)
+        for idx in range(len(EXPECT_NAMES)):
+            data[0x218 + 4 * idx] = 0x01
+        data[data.index(b"TST%") + 3] = ord(" ")
+        pe = pefile.PE(data=data)
+
+        names = {exp.ordinal: exp.name for exp in pe.DIRECTORY_ENTRY_EXPORT.symbols}
+        assert names == {ordinal: name.encode() if ordinal != 5 else None for ordinal, name in EXPECT_NAMES}
+
     def test_exports64(self):
         """Iterate all exports of the 64 bit binary, and validate that they are all accepted."""
         # Update all the symbol addresses to be __ImageBase+0x01

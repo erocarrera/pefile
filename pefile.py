@@ -21,16 +21,19 @@ __author__ = "Ero Carrera"
 __version__ = "2024.8.26"
 __contact__ = "ero.carrera@gmail.com"
 
+import argparse
 import codecs
 import contextlib
 import copy
 import math
 import mmap
+import os
 import string
 import struct
 import sys
 import time
 import uuid
+import warnings
 from collections import Counter, defaultdict
 from functools import lru_cache, wraps
 from hashlib import md5, sha1, sha256, sha512
@@ -67,6 +70,8 @@ MAX_RESOURCE_DEPTH = 32
 
 # Limit number of exported symbols
 MAX_SYMBOL_EXPORT_COUNT = 0x2000
+
+_POSITIONAL_ARGUMENT_UNSET = object()
 
 MIN_VALID_FILE_ALIGNMENT = 0x200
 SECTOR_SIZE = 0x200
@@ -543,6 +548,9 @@ sublang = [
     ("SUBLANG_ENGLISH_TRINIDAD", 0x0B),
     ("SUBLANG_ENGLISH_ZIMBABWE", 0x0C),
     ("SUBLANG_ENGLISH_PHILIPPINES", 0x0D),
+    ("SUBLANG_ENGLISH_INDIA", 0x10),
+    ("SUBLANG_ENGLISH_MALAYSIA", 0x11),
+    ("SUBLANG_ENGLISH_SINGAPORE", 0x12),
     ("SUBLANG_FRENCH", 0x01),
     ("SUBLANG_FRENCH_BELGIAN", 0x02),
     ("SUBLANG_FRENCH_CANADIAN", 0x03),
@@ -569,6 +577,12 @@ sublang = [
     ("SUBLANG_PORTUGUESE_BRAZILIAN", 0x01),
     ("SUBLANG_SERBIAN_LATIN", 0x02),
     ("SUBLANG_SERBIAN_CYRILLIC", 0x03),
+    ("SUBLANG_SERBIAN_BOSNIA_HERZEGOVINA_LATIN", 0x06),
+    ("SUBLANG_SERBIAN_BOSNIA_HERZEGOVINA_CYRILLIC", 0x07),
+    ("SUBLANG_SERBIAN_SERBIA_LATIN", 0x09),
+    ("SUBLANG_SERBIAN_SERBIA_CYRILLIC", 0x0A),
+    ("SUBLANG_SERBIAN_MONTENEGRO_LATIN", 0x0B),
+    ("SUBLANG_SERBIAN_MONTENEGRO_CYRILLIC", 0x0C),
     ("SUBLANG_SPANISH", 0x01),
     ("SUBLANG_SPANISH_MEXICAN", 0x02),
     ("SUBLANG_SPANISH_MODERN", 0x03),
@@ -626,8 +640,12 @@ def get_sublang_name_for_lang(lang_value, sublang_value):
         # return that
         if lang_name in sublang_name:
             return sublang_name
-    # otherwise return the first sublang name
-    return SUBLANG.get(sublang_value, ["*unknown*"])[0]
+    # otherwise only the names shared by all languages make sense, any other
+    # name with the same value belongs to a different language
+    sublang_name = SUBLANG.get(sublang_value, ["*unknown*"])[0]
+    if sublang_name in {"SUBLANG_NEUTRAL", "SUBLANG_DEFAULT", "SUBLANG_SYS_DEFAULT"}:
+        return sublang_name
+    return "*unknown*"
 
 
 # Ange Albertini's code to process resources' strings
@@ -746,8 +764,10 @@ class UnicodeStringWrapperPostProcessor:
         return self.string.decode(*args)
 
     def invalidate(self):
-        """Make this instance None, to express it's no known string type."""
-        self = None
+        """Make the attributes None, to express it's no known string type."""
+        self.pe = None
+        self.rva_ptr = None
+        self.string = None
 
     def render_pascal_16(self):
         try:
@@ -1220,11 +1240,11 @@ class SectionStructure(Structure):
             # Set the section's flags according to the Characteristics member
             set_flags(self, val, section_flags)
 
-        elif "IMAGE_SCN_" in name and hasattr(self, name):
+        elif name.startswith("IMAGE_SCN_") and hasattr(self, name):
             if val:
                 self.__dict__["Characteristics"] |= SECTION_CHARACTERISTICS[name]
             else:
-                self.__dict__["Characteristics"] ^= SECTION_CHARACTERISTICS[name]
+                self.__dict__["Characteristics"] &= ~SECTION_CHARACTERISTICS[name]
 
         self.__dict__[name] = val
 
@@ -1961,7 +1981,7 @@ class UnwindInfo(StructureWithBitfields):
             if val:
                 self.__dict__["Flags"] |= UNWIND_INFO_FLAGS[name]
             else:
-                self.__dict__["Flags"] ^= UNWIND_INFO_FLAGS[name]
+                self.__dict__["Flags"] &= ~UNWIND_INFO_FLAGS[name]
         self.__dict__[name] = val
 
     def sizeof(self):
@@ -2831,6 +2851,7 @@ class PE:
             "I,GuardXFGTableDispatchFunctionPointer",
             "I,CastGuardOsDeterminedFailureMode",
             "I,GuardMemcpyFunctionPointer",
+            "I,UmaFunctionPointers",
         ),
     )
 
@@ -2889,6 +2910,7 @@ class PE:
             "Q,GuardXFGTableDispatchFunctionPointer",
             "Q,CastGuardOsDeterminedFailureMode",
             "Q,GuardMemcpyFunctionPointer",
+            "Q,UmaFunctionPointers",
         ),
     )
 
@@ -2937,12 +2959,50 @@ class PE:
         name=None,
         data=None,
         fast_load=None,
-        max_symbol_exports=MAX_SYMBOL_EXPORT_COUNT,
-        max_repeated_symbol=120,
-        *,  # args after this are keyword-only
+        *positional_deprecated,
+        max_symbol_exports=_POSITIONAL_ARGUMENT_UNSET,
+        max_repeated_symbol=_POSITIONAL_ARGUMENT_UNSET,
         max_offset=0x10000000,
         max_repeated_import_addresses=15,
+        skip_parse=False,
     ):
+
+        if positional_deprecated:
+            if len(positional_deprecated) > 2:
+                msg = f"PE.__init__() takes from 1 to 6 positional arguments but {4 + len(positional_deprecated)} were given"
+                raise TypeError(msg)
+            if (
+                len(positional_deprecated) >= 1
+                and max_symbol_exports is not _POSITIONAL_ARGUMENT_UNSET
+            ):
+                raise TypeError(
+                    "PE.__init__() got multiple values for argument "
+                    "'max_symbol_exports'"
+                )
+            if (
+                len(positional_deprecated) >= 2
+                and max_repeated_symbol is not _POSITIONAL_ARGUMENT_UNSET
+            ):
+                raise TypeError(
+                    "PE.__init__() got multiple values for argument "
+                    "'max_repeated_symbol'"
+                )
+            warnings.warn(
+                "Passing max_symbol_exports and max_repeated_symbol positionally is deprecated; "
+                "pass them as keyword arguments.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            if len(positional_deprecated) == 1:
+                max_symbol_exports = positional_deprecated[0]
+            else:
+                max_symbol_exports, max_repeated_symbol = positional_deprecated
+
+        if max_symbol_exports is _POSITIONAL_ARGUMENT_UNSET:
+            max_symbol_exports = MAX_SYMBOL_EXPORT_COUNT
+        if max_repeated_symbol is _POSITIONAL_ARGUMENT_UNSET:
+            max_repeated_symbol = 120
+
         if name is None and data is None:
             raise ValueError("Must supply either name or data")
 
@@ -2969,6 +3029,7 @@ class PE:
         # in order to save the modifications made
         self.__structures__ = []
         self.__from_file = None
+        self.__fname = None
 
         # Count of total resource entries across nested tables
         self.__total_resource_entries_count = 0
@@ -2982,6 +3043,9 @@ class PE:
             4: PE.__IMAGE_INDIR_CONTROL_TRANSFER_DYNAMIC_RELOCATION_format__,
             5: PE.__IMAGE_SWITCHTABLE_BRANCH_DYNAMIC_RELOCATION_format__,
         }
+
+        if skip_parse:
+            return
 
         try:
             self.__parse__(name, data, fast_load, max_offset)
@@ -3007,7 +3071,49 @@ class PE:
             self.__data__.close()
             del self.__data__
 
+    def _break_cycles(self):
+        """Clear back-references to this PE instance so closed instances are
+        reclaimed immediately without waiting for cyclic garbage collection.
+        """
+        for section in getattr(self, "sections", ()):
+            section.pe = None
+
+        for structure in getattr(self, "__structures__", ()):
+            if hasattr(structure, "pe"):
+                structure.pe = None
+
+        self._get_section_by_rva_last_used = None
+
+        for directory in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT"):
+            for desc in getattr(self, directory, ()):
+                for imp in getattr(desc, "imports", None) or ():
+                    imp.pe = None
+
+        export_dir = getattr(self, "DIRECTORY_ENTRY_EXPORT", None)
+        if export_dir is not None:
+            for symbol in getattr(export_dir, "symbols", None) or ():
+                symbol.pe = None
+
+        resource_dir = getattr(self, "DIRECTORY_ENTRY_RESOURCE", None)
+        if resource_dir is not None:
+            stack = [resource_dir]
+            seen = set()
+            while stack:
+                node = stack.pop()
+                node_id = id(node)
+                if node_id in seen:
+                    continue
+                seen.add(node_id)
+                for entry in getattr(node, "entries", None) or ():
+                    name = getattr(entry, "name", None)
+                    if isinstance(name, UnicodeStringWrapperPostProcessor):
+                        name.pe = None
+                    sub_dir = getattr(entry, "directory", None)
+                    if sub_dir is not None:
+                        stack.append(sub_dir)
+
     def close(self):
+        self._break_cycles()
         self._close_data()
 
     def __unpack_data__(self, format, data, file_offset):
@@ -3060,7 +3166,7 @@ class PE:
         """
 
         if fname is not None:
-            stat = Path(fname).stat()
+            stat = Path(os.fsdecode(fname)).stat()
             if stat.st_size == 0:
                 raise PEFormatError("The file is empty")
             fd = None
@@ -3074,17 +3180,22 @@ class PE:
                     # Windows
                     self.__data__ = mmap.mmap(self.fileno, 0, access=mmap.ACCESS_READ)
                 self.__from_file = True
-            except OSError as excp:
-                msg = str(excp)
+                if isinstance(fname, (str, bytes, os.PathLike)):
+                    self.__fname = Path(os.fsdecode(fname)).resolve()
+                else:
+                    self.__fname = None
+            except OSError as exc:
+                msg = str(exc)
                 msg = f"{msg}" if msg else ""
                 msg = f"Unable to access file '{fname}': {msg}"
-                raise Exception(msg)
+                raise Exception(msg) from exc
             finally:
                 if fd is not None:
                     fd.close()
         elif data is not None:
             self.__data__ = data
             self.__from_file = False
+            self.__fname = None
 
         # Resources should not overlap each other, so they should not exceed the
         # file size.
@@ -3551,18 +3662,32 @@ class PE:
 
                                 encoded_data = value.decode("utf-8").encode("utf-16le")
 
-                                if len(value) > lengths[1]:
-                                    file_data[
-                                        offsets[1] : offsets[1] + lengths[1] * 2
-                                    ] = encoded_data[: lengths[1] * 2]
-                                else:
-                                    file_data[
-                                        offsets[1] : offsets[1] + len(encoded_data)
-                                    ] = encoded_data
+                                # Truncate to the space taken by the original string
+                                # and pad with NULs, so a shorter value doesn't leave
+                                # the tail of the old one in the file.
+                                max_size = lengths[1] * 2
+                                file_data[offsets[1] : offsets[1] + max_size] = (
+                                    encoded_data[:max_size].ljust(max_size, b"\0")
+                                )
 
         new_file_data = file_data
         if not filename:
             return new_file_data
+
+        # Release an active mmap backed by the target file before opening it
+        # for truncated write, which fails with OSError on Windows.
+        if (
+            self.__from_file
+            and self.__fname is not None
+            and isinstance(filename, (str, bytes, os.PathLike))
+        ):
+            try:
+                same_file = self.__fname.samefile(Path(os.fsdecode(filename)))
+            except OSError:
+                same_file = False
+            if same_file:
+                self._close_data()
+                self.__data__ = new_file_data
 
         with open(filename, "wb+") as f:
             f.write(new_file_data)
@@ -4085,15 +4210,22 @@ class PE:
             )
             return None
 
-        # load config directory size can be less than represented by 'fmt' variable;
-        # generate truncated fmt corresponding to the load config directory size
+        if (
+            load_config_dir_sz is None
+            or load_config_dir_sz < STRUCT_SIZEOF_TYPES["I"]
+        ):
+            # The size can't be read, or doesn't even cover the Size field
+            load_config_dir_sz = Structure(fmt).sizeof()
+
+        # The load config directory can have fewer fields than the format has;
+        # truncate to the fields that fit entirely in that size
         fields_counter = 0
         cumulative_sz = 0
         for field in fmt[1]:
-            fields_counter += 1
             cumulative_sz += STRUCT_SIZEOF_TYPES[field.split(",")[0]]
-            if cumulative_sz == load_config_dir_sz:
+            if cumulative_sz > load_config_dir_sz:
                 break
+            fields_counter += 1
         fmt = fmt[0], fmt[1][:fields_counter]
 
         load_config = None
@@ -4268,7 +4400,17 @@ class PE:
 
             override_rvas = []
             for _ in range(func_info.RvaSize // 4):
-                override_rvas.append(struct.unpack("<I", self.get_data(rva, 4))[0])
+                try:
+                    data = self.get_data(rva, 4)
+                except PEFormatError:
+                    data = b""
+                if len(data) < 4:
+                    self.__warnings.append(
+                        "Invalid function override RVA list. "
+                        f"Can't read data at RVA: {rva:#x}"
+                    )
+                    return func_relocs, bdd_relocs
+                override_rvas.append(struct.unpack("<I", data)[0])
                 rva += 4
 
             relocations = self.parse_image_base_relocation_list(
@@ -5134,6 +5276,8 @@ class PE:
         self.VS_FIXEDFILEINFO.append(fixedfileinfo_struct)
 
         # Start parsing all the StringFileInfo and VarFileInfo structures
+        # All offsets below are from the start of the version information, but each
+        # Length is the size of one structure and its children
 
         # Get the first one
         stringfileinfo_offset = self.dword_align(
@@ -5307,7 +5451,8 @@ class PE:
                             )
                             stringtable_struct.entries_lengths[key] = (
                                 len(key),
-                                len(value),
+                                # wValueLength of a String structure counts UTF-16 code units (words)
+                                len(value.decode("utf-8").encode("utf-16-le")) // 2,
                             )
 
                         new_stringtable_offset = self.dword_align(
@@ -5321,7 +5466,10 @@ class PE:
                             break
                         stringtable_offset = new_stringtable_offset
 
-                        if stringtable_offset >= stringfileinfo_struct.Length:
+                        if (
+                            stringtable_offset
+                            >= stringfileinfo_offset + stringfileinfo_struct.Length
+                        ):
                             break
 
             # Parse a VarFileInfo entry
@@ -5401,12 +5549,17 @@ class PE:
                                     var_string: f"{word1:#06x} {word2:#06x}"
                                 }
 
-                        var_offset = self.dword_align(
+                        new_var_offset = self.dword_align(
                             var_offset + var_struct.Length, version_struct.OffsetToData
                         )
 
-                        if var_offset <= var_offset + var_struct.Length:
+                        if (
+                            new_var_offset <= var_offset
+                            or new_var_offset
+                            >= stringfileinfo_offset + varfileinfo_struct.Length
+                        ):
                             break
+                        var_offset = new_var_offset
 
             # Increment and align the offset
             stringfileinfo_offset = self.dword_align(
@@ -5533,17 +5686,12 @@ class PE:
 
             symbol_name_address = self.get_dword_from_data(address_of_names, i)
             if symbol_name_address is None:
-                max_failed_entries_before_giving_up -= 1
-                if max_failed_entries_before_giving_up <= 0:
-                    export_parsing_loop_completed_normally = False
-                    break
+                export_parsing_loop_completed_normally = False
+                break
 
             symbol_name = self.get_string_at_rva(
                 symbol_name_address, MAX_SYMBOL_NAME_LENGTH
             )
-            if not is_valid_function_name(symbol_name, relax_allowed_characters=True):
-                export_parsing_loop_completed_normally = False
-                break
             try:
                 symbol_name_offset = self.get_offset_from_rva(symbol_name_address)
             except PEFormatError:
@@ -5576,6 +5724,10 @@ class PE:
                     "Assuming corrupt."
                 )
                 break
+
+            if not is_valid_function_name(symbol_name, relax_allowed_characters=True):
+                export_parsing_loop_completed_normally = False
+                continue
 
             exports.append(
                 ExportData(
@@ -6325,7 +6477,6 @@ class PE:
             if section.Misc_VirtualSize == 0 and section.SizeOfRawData == 0:
                 continue
 
-            srd = section.SizeOfRawData
             prd = self.adjust_PointerToRawData(section.PointerToRawData)
             VirtualAddress_adj = self.adjust_SectionAlignment(
                 section.VirtualAddress,
@@ -6333,13 +6484,12 @@ class PE:
                 self.OPTIONAL_HEADER.FileAlignment,
             )
 
-            if (
-                srd > len(self.__data__)
-                or prd > len(self.__data__)
-                or srd + prd > len(self.__data__)
-                or VirtualAddress_adj >= max_virtual_address
-            ):
+            if prd > len(self.__data__) or VirtualAddress_adj >= max_virtual_address:
                 continue
+
+            # A bogus SizeOfRawData can overstate the data present in the
+            # file. Map what is actually there instead of skipping
+            # the section; get_data() already stops at the end of the file.
 
             padding_length = VirtualAddress_adj - len(mapped_data)
 
@@ -6349,7 +6499,13 @@ class PE:
                 mapped_data = mapped_data[:padding_length]
 
             section_data = section.get_data()
-            virtual_size = section.Misc_VirtualSize
+            # VirtualSize comes straight from the section header and may be up
+            # to 4 GiB. Like VirtualAddress, keep the zero-padding of this
+            # section within max_virtual_address (raw data is never truncated).
+            virtual_size = min(
+                section.Misc_VirtualSize,
+                max(len(section_data), max_virtual_address - VirtualAddress_adj),
+            )
             if virtual_size and len(section_data) != virtual_size:
                 # Only Misc_VirtualSize bytes belong in the mapped view.
                 if virtual_size < len(section_data):
@@ -7056,13 +7212,13 @@ class PE:
                         file_info.append(entry.dump_dict())
 
                         if hasattr(entry, "StringTable"):
-                            stringtable_dict = {}
                             for st_entry in entry.StringTable:
                                 file_info.append(st_entry.dump_dict())
-                                stringtable_dict["LangID"] = st_entry.LangID
+                                # One dictionary per table: each language has the same keys
+                                stringtable_dict = {"LangID": st_entry.LangID}
                                 for str_entry in st_entry.entries.items():
                                     stringtable_dict[str_entry[0]] = str_entry[1]
-                            file_info.append(stringtable_dict)
+                                file_info.append(stringtable_dict)
 
                         elif hasattr(entry, "Var"):
                             for var_entry in entry.Var:
@@ -7121,11 +7277,12 @@ class PE:
 
                 bound_imp_desc_dict.update(bound_imp_desc.struct.dump_dict())
                 bound_imp_desc_dict["DLL"] = bound_imp_desc.name
+                bound_imp_desc_dict["Forwarder refs"] = []
 
                 for bound_imp_ref in bound_imp_desc.entries:
-                    bound_imp_ref_dict = {}
-                    bound_imp_ref_dict.update(bound_imp_ref.struct.dump_dict())
+                    bound_imp_ref_dict = bound_imp_ref.struct.dump_dict()
                     bound_imp_ref_dict["DLL"] = bound_imp_ref.name
+                    bound_imp_desc_dict["Forwarder refs"].append(bound_imp_ref_dict)
 
         if hasattr(self, "DIRECTORY_ENTRY_DELAY_IMPORT"):
             dump_dict["Delay Imported symbols"] = []
@@ -7241,6 +7398,8 @@ class PE:
                 dump_dict["Debug information"].append(dbg_dict)
                 dbg_dict.update(dbg.struct.dump_dict())
                 dbg_dict["Type"] = DEBUG_TYPE.get(dbg.struct.Type, dbg.struct.Type)
+                if dbg.entry:
+                    dbg_dict["Entry"] = dbg.entry.dump_dict()
 
         if self.has_relocs():
             dump_dict["Base relocations"] = []
@@ -7256,6 +7415,21 @@ class PE:
                         reloc_dict["Type"] = RELOCATION_TYPE[reloc.type][16:]
                     except KeyError:
                         reloc_dict["Type"] = reloc.type
+
+        if (
+            hasattr(self, "DIRECTORY_ENTRY_EXCEPTION")
+            and len(self.DIRECTORY_ENTRY_EXCEPTION) > 0
+        ):
+            dump_dict["Unwind data for exception handling"] = []
+            for rf in self.DIRECTORY_ENTRY_EXCEPTION:
+                rf_dict = rf.struct.dump_dict()
+                dump_dict["Unwind data for exception handling"].append(rf_dict)
+                if hasattr(rf, "unwindinfo") and rf.unwindinfo is not None:
+                    unwind_dict = rf.unwindinfo.dump_dict()
+                    unwind_dict["Unwind codes"] = [
+                        str(c) for c in rf.unwindinfo.UnwindCodes if c.is_valid()
+                    ]
+                    rf_dict["Unwind info"] = unwind_dict
 
         return dump_dict
 
@@ -7396,7 +7570,7 @@ class PE:
         """
 
         try:
-            return self.get_word_from_data(self.get_data(rva)[:2], 0)
+            return self.get_word_from_data(self.get_data(rva, 2), 0)
         except PEFormatError:
             return None
 
@@ -7421,9 +7595,9 @@ class PE:
     ##
 
     @staticmethod
-    def get_data_from_qword(word):
+    def get_data_from_qword(qword):
         """Return an eight byte string representing the quad-word value (little endian)."""
-        return struct.pack("<Q", word)
+        return struct.pack("<Q", qword)
 
     @staticmethod
     def get_qword_from_data(data, offset):
@@ -7448,7 +7622,7 @@ class PE:
         """
 
         try:
-            return self.get_qword_from_data(self.get_data(rva)[:8], 0)
+            return self.get_qword_from_data(self.get_data(rva, 8), 0)
         except PEFormatError:
             return None
 
@@ -7481,6 +7655,13 @@ class PE:
             ):
                 self.set_data_bytes(section_data_start, section.get_data())
 
+    def __is_readable_at_rva(self, rva, size):
+        """Return whether 'size' bytes of file data can be read at the given RVA."""
+        try:
+            return len(self.get_data(rva, size)) == size
+        except PEFormatError:
+            return False
+
     def relocate_image(self, new_ImageBase):
         """Apply the relocation information to the image using the provided image base.
 
@@ -7496,6 +7677,15 @@ class PE:
         """
 
         relocation_difference = new_ImageBase - self.OPTIONAL_HEADER.ImageBase
+
+        # Size of the value each relocation type fixes up
+        relocation_target_sizes = {
+            RELOCATION_TYPE["IMAGE_REL_BASED_HIGH"]: 2,
+            RELOCATION_TYPE["IMAGE_REL_BASED_LOW"]: 2,
+            RELOCATION_TYPE["IMAGE_REL_BASED_HIGHLOW"]: 4,
+            RELOCATION_TYPE["IMAGE_REL_BASED_HIGHADJ"]: 2,
+            RELOCATION_TYPE["IMAGE_REL_BASED_DIR64"]: 8,
+        }
 
         if (
             len(self.OPTIONAL_HEADER.DATA_DIRECTORY) >= 6
@@ -7519,6 +7709,19 @@ class PE:
                     while entry_idx < len(reloc.entries):
                         entry = reloc.entries[entry_idx]
                         entry_idx += 1
+
+                        target_size = relocation_target_sizes.get(entry.type)
+                        if target_size is not None and not self.__is_readable_at_rva(
+                            entry.rva, target_size
+                        ):
+                            # The value to fix up is not backed by file data
+                            self.__warnings.append(
+                                f"Relocation target at RVA {entry.rva:#x} can't be read"
+                            )
+                            if entry.type == RELOCATION_TYPE["IMAGE_REL_BASED_HIGHADJ"]:
+                                # Also skip the entry holding the low 16 bits
+                                entry_idx += 1
+                            continue
 
                         if entry.type == RELOCATION_TYPE["IMAGE_REL_BASED_ABSOLUTE"]:
                             # Nothing to do for this type of relocation
@@ -7594,10 +7797,14 @@ class PE:
                             # Apply the difference to the 64-bit value at the offset
                             # RVA=entry.rva
 
+                            # Wrap around like the 32-bit fix-ups do
                             self.set_qword_at_rva(
                                 entry.rva,
-                                self.get_qword_at_rva(entry.rva)
-                                + relocation_difference,
+                                (
+                                    self.get_qword_at_rva(entry.rva)
+                                    + relocation_difference
+                                )
+                                & 0xFFFFFFFFFFFFFFFF,
                             )
 
             self.OPTIONAL_HEADER.ImageBase = new_ImageBase
@@ -7682,7 +7889,7 @@ class PE:
                     hasattr(load_config, "GuardRFFailureRoutineFunctionPointer")
                     and load_config.GuardRFFailureRoutineFunctionPointer
                 ):
-                    load_config.GuardRFVerifyStackPointerFunctionPointer += (
+                    load_config.GuardRFFailureRoutineFunctionPointer += (
                         relocation_difference
                     )
                 if (
@@ -7736,6 +7943,11 @@ class PE:
                     and load_config.GuardMemcpyFunctionPointer
                 ):
                     load_config.GuardMemcpyFunctionPointer += relocation_difference
+                if (
+                    hasattr(load_config, "UmaFunctionPointers")
+                    and load_config.UmaFunctionPointers
+                ):
+                    load_config.UmaFunctionPointers += relocation_difference
 
     def verify_checksum(self):
         return self.OPTIONAL_HEADER.CheckSum == self.generate_checksum()
@@ -7857,10 +8069,10 @@ class PE:
         ):
             return True
 
-        driver_like_section_names = {b"page", b"paged"}
-        return bool(driver_like_section_names.intersection(
-            {section.Name.lower().rstrip(b"\x00") for section in self.sections}
-        )) and (
+        # https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/making-drivers-pageable
+        return any(
+            section.Name.lower().startswith(b"page") for section in self.sections
+        ) and (
             self.OPTIONAL_HEADER.Subsystem in (
                 SUBSYSTEM_TYPE["IMAGE_SUBSYSTEM_NATIVE"],
                 SUBSYSTEM_TYPE["IMAGE_SUBSYSTEM_NATIVE_WINDOWS"],
@@ -7971,11 +8183,13 @@ class PE:
         return self.__data__[:]
 
     def adjust_PointerToRawData(self, val):
-        # The alignment factor (in bytes) that is used to align the raw data of sections in
-        # the image file. The value should be a power of 2 between 512 and 64 K, inclusive.
-        # The default is 512. If the SectionAlignment is less than the architecture's page
-        # size, then FileAlignment must match SectionAlignment.
-        # https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#optional-header-windows-specific-fields-image-only
+        """The alignment factor (in bytes) that is used to align the raw data of sections in
+        the image file. The value should be a power of 2 between 512 and 64 K, inclusive.
+        The default is 512. If the SectionAlignment is less than the architecture's page
+        size, then FileAlignment must match SectionAlignment.
+        https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#optional-header-windows-specific-fields-image-only.
+
+        """
         if self.OPTIONAL_HEADER.FileAlignment >= MIN_VALID_FILE_ALIGNMENT:
             # If it's not a power of two, report it:
             if (
@@ -7996,6 +8210,16 @@ class PE:
         # 0x160 / VirtualAddress 0x1a0, and rounding that down to 0 sends the
         # resource directory RVA->offset lookup into the MZ header.
         if self.OPTIONAL_HEADER.SectionAlignment < 0x1000:
+            return val
+
+        # The Windows loader rejects images whose FileAlignment is neither a
+        # multiple of the sector size nor equal to the SectionAlignment, whether
+        # or not PointerToRawData is rounded. So there is no Windows behaviour
+        # to mirror and the sector rounding below doesn't apply. Such images are
+        # common outside Windows, e.g. UEFI binaries with FileAlignment 0x20 and
+        # SectionAlignment 0x1000, whose loaders use PointerToRawData as is.
+        # Rounding it down there makes RVA to offset lookups read the wrong data.
+        if 0 < self.OPTIONAL_HEADER.FileAlignment < MIN_VALID_FILE_ALIGNMENT:
             return val
 
         # (val // SECTOR_SIZE) * SECTOR_SIZE
@@ -8022,19 +8246,67 @@ class PE:
         return cache_adjust_SectionAlignment(val, section_alignment, file_alignment)
 
 
-def main():
-    if not sys.argv[1:]:
-        print("pefile.py <filename>", "pefile.py exports <filename>", sep="\n")
-    elif sys.argv[1] == "exports":
-        if not sys.argv[2:]:
-            sys.exit("error: <filename> required")
-        pe = PE(sys.argv[2])
+def _build_arg_parser():
+    """Build the argument parser for the pefile.py command line interface."""
+    parser = argparse.ArgumentParser(
+        prog="pefile.py",
+        description=(
+            "Inspect a Portable Executable (PE) file. By default the full "
+            "structure (DOS/PE headers, sections, imports, exports and "
+            "resources) is dumped; the 'exports' command lists only the "
+            "exported symbols."
+        ),
+        epilog=(
+            "examples:\n"
+            "  pefile.py sample.exe\n"
+            "  pefile.py dump sample.exe\n"
+            "  pefile.py exports sample.exe"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="{dump,exports}")
+
+    dump_parser = subparsers.add_parser(
+        "dump",
+        help="dump the PE headers, sections, imports, exports and resources (default)",
+        description=(
+            "Dump the PE headers, sections, imports, exports, resources and "
+            "other directories of <filename> using PE.dump_info()."
+        ),
+    )
+    dump_parser.add_argument("filename", help="path to the PE file to inspect")
+
+    exports_parser = subparsers.add_parser(
+        "exports",
+        help="list the exported symbols of a PE file",
+        description=(
+            "List the exported symbols of <filename> one per line as "
+            "'<address> <name> <ordinal>'."
+        ),
+    )
+    exports_parser.add_argument("filename", help="path to the PE file to inspect")
+    return parser
+
+
+def main(argv=None):
+    """Run the pefile.py command line interface."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = _build_arg_parser()
+    if not argv:
+        parser.print_help()
+        return
+    if argv[0] not in ("dump", "exports") and not argv[0].startswith("-"):
+        # Backwards compatibility: pefile.py <filename> dumps the file.
+        argv.insert(0, "dump")
+    args = parser.parse_args(argv)
+    if args.command == "exports":
+        pe = PE(args.filename)
         for exp in pe.DIRECTORY_ENTRY_EXPORT.symbols:
             print(
                 hex(pe.OPTIONAL_HEADER.ImageBase + exp.address), exp.name, exp.ordinal
             )
     else:
-        print(PE(sys.argv[1]).dump_info())
+        print(PE(args.filename).dump_info())
 
 
 if __name__ == "__main__":

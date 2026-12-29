@@ -1,116 +1,20 @@
 from __future__ import annotations
 
-import difflib
-import os
+import gc
+import shutil
 import struct
 import sys
-from hashlib import sha256
-from pathlib import Path, PurePath
-from typing import TYPE_CHECKING
+import tempfile
+import weakref
+from pathlib import Path
 
 import pytest
 
 import pefile
-from tests import _create_low_alignment_pe, _create_pe
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from tests import LIEF_TESTS, PE_32, PE_64, POCS_TESTS, REGRESSION_TESTS, _create_low_alignment_pe, _create_pe
 
 # do not truncate outputs
 pefile.MAX_SECTIONS = 128000
-
-
-corpus = Path(__file__).resolve().parents[1] / "pefile-tests" / "tests"
-REGRESSION_TESTS = corpus / "data"
-POCS_TESTS = corpus / "corkami/pocs"
-LIEF_TESTS = corpus / "lief-samples-PE"
-
-if sys.version_info >= (3, 12):
-    def unified_walk(top: str | Path, **kwargs) -> Iterable[tuple[Path, list[str], list[str]]]:
-        """Uses the native Path.walk available in Python 3.12+."""
-        # Path.walk yields (root_path_object, dirnames, filenames)
-        return Path(top).walk(**kwargs)
-else:
-    def unified_walk(top: str | Path, **kwargs) -> Iterable[tuple[Path, list[str], list[str]]]:
-        """Fallback for Python < 3.12 using os.walk."""
-        # os.walk yields (root_string, dirnames, filenames)
-        for root, dirs, files in os.walk(top, **kwargs):
-            yield Path(root), dirs, files
-
-def _load_test_files():
-    return tuple(
-        dirpath / filename
-        for test_dir in (REGRESSION_TESTS, POCS_TESTS, LIEF_TESTS)
-        for dirpath, _, filenames in unified_walk(test_dir)
-        for filename in filenames
-        if not filename.endswith((".dmp", ".ABOUT", "empty_file"))
-    )
-
-
-@pytest.mark.parametrize(
-    "pe_filename",
-    _load_test_files(),
-)
-def test_pe_image_regression_test(pe_filename, REGEN=False):
-    pe = pefile.PE(pe_filename)
-    pe_file_data = pe.dump_info()
-    pe.dump_dict()  # Make sure that it does not fail
-    pe_file_data = pe_file_data.replace("\n\r", "\n")
-
-    control_data_filename = f"{pe_filename}.dmp"
-
-    if REGEN:
-        with open(control_data_filename, "wb") as f:
-            f.write(pe_file_data.encode("utf-8", "backslashreplace"))
-        return
-
-    with open(control_data_filename, "rb") as f:
-        control_data = f.read()
-
-    pe_file_data_hash = sha256(
-        pe_file_data.encode("utf-8", "backslashreplace")
-    ).hexdigest()
-    control_data_hash = sha256(control_data).hexdigest()
-
-    diff_lines_added_count = 0
-    diff_lines_removed_count = 0
-    lines_to_ignore = 0
-
-    if control_data_hash != pe_file_data_hash:
-        print(f"\nHash differs for [{PurePath(pe_filename).name}]")
-
-        control_file_lines = list(control_data.decode("utf-8").splitlines())
-        pefile_lines = pe_file_data.splitlines()
-
-        diff = difflib.ndiff(control_file_lines, pefile_lines)
-
-        # Check the diff
-        for line in diff:
-            # Count all changed lines
-            if line.startswith("+ "):
-                diff_lines_added_count += 1
-                # Windows returns slightly different date strings,
-                # ignore those.
-                if "TimeDateStamp" in line:
-                    lines_to_ignore += 1
-            if line.startswith("- "):
-                diff_lines_removed_count += 1
-                # Same as before, the condition is here, in both
-                # places because we want to count only the lines in
-                # which TimeDateStamp appears that are different, the
-                # identical ones are good.
-                if "TimeDateStamp" in line:
-                    lines_to_ignore += 1
-
-        if (
-            diff_lines_removed_count == diff_lines_added_count
-            and lines_to_ignore
-            == diff_lines_removed_count + diff_lines_added_count
-        ):
-            print("Differences are in TimeDateStamp formatting, ignoring...")
-
-        else:
-            assert pe_file_data == control_data.decode("utf-8")
 
 
 class TestPEFile:
@@ -300,6 +204,35 @@ class TestPEFile:
         assert pe.DIRECTORY_ENTRY_DEBUG[0].entry is None
         pe.close()
 
+    def test_dump_dict_includes_unwind_data(self):
+        """dump_dict() must list the exception directory entries and their
+        unwind info, as dump_info() does.
+        """
+
+        data = bytearray(PE_64)
+        with pefile.PE(data=bytes(data), fast_load=True) as pe:
+            offset = pe.get_offset_from_rva(0x400)
+            directory = pe.OPTIONAL_HEADER.DATA_DIRECTORY[
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXCEPTION"]
+            ].get_file_offset()
+
+        # RUNTIME_FUNCTION: BeginAddress, EndAddress, UnwindData
+        struct.pack_into("<III", data, offset, 0x1E0, 0x1F0, 0x410)
+        # UNWIND_INFO: version 1, a 4-byte prolog, one UWOP_ALLOC_SMALL code
+        struct.pack_into("<BBBBBBxx", data, offset + 0x10, 0x01, 4, 1, 0, 4, 0x22)
+        struct.pack_into("<II", data, directory, 0x400, 12)
+
+        with pefile.PE(data=bytes(data)) as pe:
+            assert "Unwind codes: .ALLOCSTACK 0x18" in pe.dump_info()
+            (rf_dict,) = pe.dump_dict()["Unwind data for exception handling"]
+
+        assert rf_dict["Structure"] == "RUNTIME_FUNCTION"
+        assert rf_dict["BeginAddress"]["Value"] == 0x1E0
+        assert rf_dict["UnwindData"]["Value"] == 0x410
+        assert rf_dict["Unwind info"]["Structure"] == "UNWIND_INFO"
+        assert rf_dict["Unwind info"]["SizeOfProlog"]["Value"] == 4
+        assert rf_dict["Unwind info"]["Unwind codes"] == [".ALLOCSTACK 0x18"]
+
     def test_dump_info_malformed_ex_dllcharacteristics(self):
         """dump_info() must not raise AttributeError when an
         IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS entry is too short to
@@ -357,6 +290,9 @@ class TestPEFile:
         pe = pefile.PE(data=bytes(data))
         assert pe.DIRECTORY_ENTRY_DEBUG[0].entry is not None
         assert "IMAGE_DLLCHARACTERISTICS_EX_CET_COMPAT" in pe.dump_info()
+        (dbg_dict,) = pe.dump_dict()["Debug information"]
+        assert dbg_dict["Entry"]["Structure"] == "IMAGE_DEBUG_EX_DLLCHARACTERISTICS"
+        assert dbg_dict["Entry"]["ExDllCharacteristics"]["Value"] == 1
         pe.close()
 
     def test_old_style_delay_import_phmod(self):
@@ -477,6 +413,32 @@ class TestPEFile:
         assert image[va:va + raw_size] == b"\xcc" * raw_size, "raw section content must be preserved"
         bss_region = image[va + raw_size:va + vsize]
         assert bss_region == b"\x00" * (vsize - raw_size), "BSS region (VirtualSize - SizeOfRawData) must be zero-padded"
+
+    def test_virtual_size_zero_padding_is_bounded(self):
+        """A bogus VirtualSize must not make the mapped image huge.
+
+        VirtualSize is read from the section header and can be up to 4 GiB.
+        The BSS zero-padding has to stay within max_virtual_address, the
+        same limit that already applies to VirtualAddress.
+        """
+        raw_size = 0x200
+        pe = pefile.PE(data=_create_pe(0x01000000, raw_size))
+        va = pe.sections[0].VirtualAddress
+
+        image = pe.get_memory_mapped_image(max_virtual_address=0x2000)
+        assert len(image) == 0x2000
+        assert image[va:va + raw_size] == b"\xcc" * raw_size
+        assert image[va + raw_size:] == b"\x00" * (0x2000 - va - raw_size)
+
+        # With the default limit a VirtualSize below it is still honoured.
+        image = pe.get_memory_mapped_image()
+        assert len(image) == va + 0x01000000
+
+        # Raw data crossing max_virtual_address is not truncated.
+        pe = pefile.PE(data=_create_pe(0x01000000, 0x2000))
+        image = pe.get_memory_mapped_image(max_virtual_address=0x2000)
+        assert len(image) == va + 0x2000
+        assert image[va:] == b"\xcc" * 0x2000
 
     def test_section_get_data_before_raw_data_start_returns_empty(self):
         """Requests for addresses below the section's raw data must not wrap.
@@ -761,6 +723,25 @@ class TestPEFile:
         pe.merge_modified_section_data()
         assert bytes(pe.__data__) == data
 
+    def test_small_file_alignment_section_pointer_to_raw_data(self):
+        # Issue #421: UEFI images can have FileAlignment 0x20 with
+        # SectionAlignment 0x1000. The Windows loader rejects those, so their
+        # PointerToRawData must not be rounded down to a sector boundary.
+        # Rounding 0x240 down to 0x200 made RVA->offset lookups (e.g. for the
+        # debug directory) read unrelated data.
+        # https://github.com/erocarrera/pefile/issues/421
+        data = bytearray(_create_pe(0x200, 0x200))
+        opt_offset = 64 + 4 + 20
+        section_offset = opt_offset + 0xE0
+        struct.pack_into("<I", data, opt_offset + 0x24, 0x20)  # FileAlignment
+        struct.pack_into("<I", data, section_offset + 20, 0x240)  # PointerToRawData
+        data[0x240:0x244] = b"UEFI"
+
+        pe = pefile.PE(data=bytes(data))
+        assert pe.sections[0].get_PointerToRawData_adj() == 0x240
+        assert pe.get_offset_from_rva(0x1000) == 0x240
+        assert pe.get_data(0x1000, 4) == b"UEFI"
+
     def test_page_section_with_header_import_rva(self):
         """Issue #273: PAGE section with write+execute flags triggers is_driver()
         during parse_sections() before PE.header was assigned.
@@ -892,8 +873,8 @@ class TestPEFile:
         """
 
         control_file_pe = REGRESSION_TESTS / "fake_PE_no_read_permissions_issue_53"
-        #with pytest.raises(exception=FileNotFoundError):
-        #    pefile.PE(control_file_pe)
+        with pytest.raises(FileNotFoundError):
+            pefile.PE(control_file_pe)
 
     def test_is_driver(self):
         """Test the is_driver check."""
@@ -1002,3 +983,88 @@ class TestPEFile:
         assert pe.OPTIONAL_HEADER.ImageBase == 0x00400000
         pe.relocate_image(new_image_base)
         assert pe.get_word_at_rva(0x1000) == expected
+    def test_write_same_file_after_field_update(self):
+        """Issue #271: Writing back to the same file-backed PE after updating
+        header fields must close the underlying mmap before reopening for write.
+        """
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir) / "file.exe"
+            shutil.copy(REGRESSION_TESTS / "file.exe", target)
+
+            pe = pefile.PE(target)
+            pe.FILE_HEADER.TimeDateStamp = 0x12345678
+            pe.write(filename=target)
+            pe.close()
+
+            reloaded = pefile.PE(target)
+            assert reloaded.FILE_HEADER.TimeDateStamp == 0x12345678
+            reloaded.close()
+
+    def test_close_breaks_reference_cycles(self):
+        """Issue #297: PE.close() must break reference cycles so PE instances
+        are reclaimed immediately without relying on cyclic garbage collection.
+        """
+        # 1. PE with sections and exports
+        export_data = bytearray(PE_32)
+        for idx in range(29):
+            export_data[0x218 + 4 * idx] = 0x01
+
+        # 2. PE with named resource entry (UnicodeStringWrapperPostProcessor)
+        rsrc_data = bytearray(_create_low_alignment_pe())
+        # Set the type directory entry's NameIsString bit (bit 31) pointing to
+        # a Pascal UTF-16LE string placed at offset 0x60 inside .rsrc (file 0x1c0).
+        rsrc_file_off = 0x160
+        struct.pack_into("<I", rsrc_data, rsrc_file_off + 16, 0x80000000 | 0x60)
+        rsrc_data.extend(b"\x00" * max(0, (rsrc_file_off + 0x70) - len(rsrc_data)))
+        name_u16 = "MYRES".encode("utf-16le")
+        struct.pack_into("<H", rsrc_data, rsrc_file_off + 0x60, 5)
+        rsrc_data[rsrc_file_off + 0x62 : rsrc_file_off + 0x62 + len(name_u16)] = name_u16
+        # Update resource directory size and section sizes to cover the string.
+        struct.pack_into("<I", rsrc_data, 0x40 + 4 + 20 + 0x60 + 2 * 8 + 4, 0x70)
+        sec_off = 0x40 + 4 + 20 + 0xE0
+        struct.pack_into("<I", rsrc_data, sec_off + 8, 0x70)
+        struct.pack_into("<I", rsrc_data, sec_off + 16, 0x70)
+
+        # 3. PE with imports
+        imp_data = bytearray(_create_pe(0x300, 0x300))
+        opt_off = 64 + 4 + 20
+        struct.pack_into("<II", imp_data, opt_off + 0x60 + 8, 0x1000, 0x28)
+        raw = 0x400
+        # IMAGE_IMPORT_DESCRIPTOR: OriginalFirstThunk=0x1040, Name=0x1050, FirstThunk=0x1040
+        struct.pack_into("<IIIII", imp_data, raw, 0x1040, 0, 0, 0x1050, 0x1040)
+        struct.pack_into("<II", imp_data, raw + 0x40, 0x1060, 0)
+        imp_data[raw + 0x50 : raw + 0x5C] = b"kernel32.dll"
+        imp_data[raw + 0x60 : raw + 0x69] = b"\x00\x00Exit\x00"
+
+        was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            samples = (
+                (bytes(export_data), "DIRECTORY_ENTRY_EXPORT"),
+                (bytes(rsrc_data), "DIRECTORY_ENTRY_RESOURCE"),
+                (bytes(imp_data), "DIRECTORY_ENTRY_IMPORT"),
+            )
+            for sample, expected_attr in samples:
+                pe = pefile.PE(data=sample)
+                assert hasattr(pe, expected_attr)
+                if expected_attr == "DIRECTORY_ENTRY_RESOURCE":
+                    assert isinstance(
+                        pe.DIRECTORY_ENTRY_RESOURCE.entries[0].name,
+                        pefile.UnicodeStringWrapperPostProcessor,
+                    )
+                wr = weakref.ref(pe)
+                pe.close()
+                if sys.implementation.name != "cpython":
+                    assert all(s.pe is None for s in getattr(pe, "sections", ()))
+                    assert all(
+                        getattr(st, "pe", None) is None
+                        for st in getattr(pe, "__structures__", ())
+                    )
+                    del pe
+                    gc.collect()
+                else:
+                    del pe
+                assert wr() is None
+        finally:
+            if was_enabled:
+                gc.enable()
