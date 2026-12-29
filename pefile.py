@@ -7398,6 +7398,8 @@ class PE:
                 dump_dict["Debug information"].append(dbg_dict)
                 dbg_dict.update(dbg.struct.dump_dict())
                 dbg_dict["Type"] = DEBUG_TYPE.get(dbg.struct.Type, dbg.struct.Type)
+                if dbg.entry:
+                    dbg_dict["Entry"] = dbg.entry.dump_dict()
 
         if self.has_relocs():
             dump_dict["Base relocations"] = []
