@@ -342,25 +342,24 @@ class SignatureDatabase:
     def __load(self, filename=None, data=None):
 
         if filename is not None:
-            # If the path does not exist, attempt to open a URL
+            # If the path does not exist, attempt to open a URL. Any OSError is
+            # raised back to the user.
             if not Path(os.fsdecode(filename)).exists():
-                try:
-                    sig_f = urllib.request.urlopen(filename)
+                with urllib.request.urlopen(filename) as sig_f:
                     sig_data = sig_f.read()
-                    sig_f.close()
-                except OSError:
-                    # Let this be raised back to the user...
-                    raise
             else:
-                # Get the data for a file
-                try:
-                    with open(filename) as f:
-                        sig_data = f.read()
-                except OSError:
-                    # Let this be raised back to the user...
-                    raise
+                with open(filename, "rb") as sig_f:
+                    sig_data = sig_f.read()
         else:
             sig_data = data
+
+        if isinstance(sig_data, (bytes, bytearray)):
+            try:
+                sig_data = sig_data.decode("utf-8")
+            except UnicodeDecodeError:
+                # Every byte is valid in Latin-1, and only the packer names can
+                # contain non-ASCII characters.
+                sig_data = sig_data.decode("latin-1")
 
         # If the file/URL could not be read or no "raw" data
         # was provided there's nothing else to do
