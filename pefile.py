@@ -7416,6 +7416,21 @@ class PE:
                     except KeyError:
                         reloc_dict["Type"] = reloc.type
 
+        if (
+            hasattr(self, "DIRECTORY_ENTRY_EXCEPTION")
+            and len(self.DIRECTORY_ENTRY_EXCEPTION) > 0
+        ):
+            dump_dict["Unwind data for exception handling"] = []
+            for rf in self.DIRECTORY_ENTRY_EXCEPTION:
+                rf_dict = rf.struct.dump_dict()
+                dump_dict["Unwind data for exception handling"].append(rf_dict)
+                if hasattr(rf, "unwindinfo") and rf.unwindinfo is not None:
+                    unwind_dict = rf.unwindinfo.dump_dict()
+                    unwind_dict["Unwind codes"] = [
+                        str(c) for c in rf.unwindinfo.UnwindCodes if c.is_valid()
+                    ]
+                    rf_dict["Unwind info"] = unwind_dict
+
         return dump_dict
 
     def get_physical_by_rva(self, rva):

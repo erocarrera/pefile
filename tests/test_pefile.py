@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import pefile
-from tests import LIEF_TESTS, PE_32, POCS_TESTS, REGRESSION_TESTS, _create_low_alignment_pe, _create_pe
+from tests import LIEF_TESTS, PE_32, PE_64, POCS_TESTS, REGRESSION_TESTS, _create_low_alignment_pe, _create_pe
 
 # do not truncate outputs
 pefile.MAX_SECTIONS = 128000
@@ -203,6 +203,35 @@ class TestPEFile:
         assert pe.DIRECTORY_ENTRY_DEBUG[0].struct.Type == 20
         assert pe.DIRECTORY_ENTRY_DEBUG[0].entry is None
         pe.close()
+
+    def test_dump_dict_includes_unwind_data(self):
+        """dump_dict() must list the exception directory entries and their
+        unwind info, as dump_info() does.
+        """
+
+        data = bytearray(PE_64)
+        with pefile.PE(data=bytes(data), fast_load=True) as pe:
+            offset = pe.get_offset_from_rva(0x400)
+            directory = pe.OPTIONAL_HEADER.DATA_DIRECTORY[
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXCEPTION"]
+            ].get_file_offset()
+
+        # RUNTIME_FUNCTION: BeginAddress, EndAddress, UnwindData
+        struct.pack_into("<III", data, offset, 0x1E0, 0x1F0, 0x410)
+        # UNWIND_INFO: version 1, a 4-byte prolog, one UWOP_ALLOC_SMALL code
+        struct.pack_into("<BBBBBBxx", data, offset + 0x10, 0x01, 4, 1, 0, 4, 0x22)
+        struct.pack_into("<II", data, directory, 0x400, 12)
+
+        with pefile.PE(data=bytes(data)) as pe:
+            assert "Unwind codes: .ALLOCSTACK 0x18" in pe.dump_info()
+            (rf_dict,) = pe.dump_dict()["Unwind data for exception handling"]
+
+        assert rf_dict["Structure"] == "RUNTIME_FUNCTION"
+        assert rf_dict["BeginAddress"]["Value"] == 0x1E0
+        assert rf_dict["UnwindData"]["Value"] == 0x410
+        assert rf_dict["Unwind info"]["Structure"] == "UNWIND_INFO"
+        assert rf_dict["Unwind info"]["SizeOfProlog"]["Value"] == 4
+        assert rf_dict["Unwind info"]["Unwind codes"] == [".ALLOCSTACK 0x18"]
 
     def test_dump_info_malformed_ex_dllcharacteristics(self):
         """dump_info() must not raise AttributeError when an
