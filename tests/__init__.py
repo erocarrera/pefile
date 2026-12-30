@@ -1,14 +1,124 @@
 """Resources used by multiple test files."""
 from __future__ import annotations
 
+import re
+import string
 import struct
 from binascii import unhexlify
+from collections import Counter
 from pathlib import Path
 
 corpus = Path(__file__).resolve().parents[1] / "pefile-tests" / "tests"
 REGRESSION_TESTS = corpus / "data"
 POCS_TESTS = corpus / "corkami/pocs"
 LIEF_TESTS = corpus / "lief-samples-PE"
+
+# The lines of dump_info(): a header, the name of a structure and one of its fields
+_DUMP_HEADER = re.compile(r"-{10}(.+?)(?: \d+)?-{10}")
+_DUMP_STRUCTURE = re.compile(r" *\[(\w+)\]")
+_DUMP_FIELD = re.compile(r" *0x([0-9A-F]+) +0x([0-9A-F]+) +(\w+): *(.*)")
+
+# dump_info() prints these two keys of dump_dict() as a line, not as a header
+_KEYS_PRINTED_AS_LINES = {"Flags", "DllCharacteristics"}
+
+
+def _printed_value(key, value):
+    """Format a field value of Structure.dump_dict() the way Structure.dump() prints it."""
+
+    if isinstance(value, int):
+        return f"{value:X}" if key.startswith("Signature_") else f"0x{value:X}"
+    if key in {"TimeDateStamp", "dwTimeStamp"}:
+        return value
+    while value.endswith("\\x00"):
+        value = value[:-4]
+    if key.startswith("Signature"):
+        value = re.sub(r"\\x([0-9a-f]{2})", lambda match: chr(int(match[1], 16)), value)
+        return "".join(f"{ord(char):02X}" for char in value)
+    return "".join(f"\\x{ord(char):02x}" if char in string.whitespace else char for char in value)
+
+
+def _structure(name, fields):
+    # The two dumps align a value differently, so its whitespace is left out
+    return (name, *((key, file_offset, offset, "".join(value.split())) for key, file_offset, offset, value in fields))
+
+
+def _dump_info_contents(dump_info):
+    """Return the headers and the structures that dump_info() printed, each with its count."""
+
+    headers = Counter()
+    structures = Counter()
+    name = None
+    fields = []
+    for line in [*dump_info.splitlines(), ""]:
+        field = _DUMP_FIELD.fullmatch(line)
+        if field and name:
+            fields.append((field[3], int(field[1], 16), int(field[2], 16), field[4]))
+            continue
+        # A name in brackets is a structure when its fields follow it
+        if fields:
+            structures[_structure(name, fields)] += 1
+        structure = _DUMP_STRUCTURE.fullmatch(line)
+        name = structure[1] if structure else None
+        fields = []
+        header = _DUMP_HEADER.fullmatch(line)
+        if header:
+            headers[header[1]] += 1
+    return headers, structures
+
+
+def _dump_dict_structures(item, structures):
+    if isinstance(item, dict):
+        if "Structure" in item:
+            fields = [
+                (key, value["FileOffset"], value["Offset"], _printed_value(key, value["Value"]))
+                for key, value in item.items()
+                if isinstance(value, dict) and set(value) == {"FileOffset", "Offset", "Value"}
+            ]
+            structures[_structure(item["Structure"], fields)] += 1
+        item = list(item.values())
+    if isinstance(item, (list, tuple)):
+        for value in item:
+            _dump_dict_structures(value, structures)
+
+
+def _dump_dict_contents(dump_dict):
+    """Return the headers and the structures that dump_dict() holds, each with its count."""
+
+    headers = Counter()
+    for key, value in dump_dict.items():
+        if key not in _KEYS_PRINTED_AS_LINES:
+            # dump_info() prints a header for each version information
+            headers[key] += len(value) if key == "Version Information" else 1
+    structures = Counter()
+    _dump_dict_structures(dump_dict, structures)
+    return headers, structures
+
+
+def dump_differences(dump_info, dump_dict):
+    """Compare the output of dump_info() with the output of dump_dict().
+
+    Both must have the same headers and the same structures, each the same number
+    of times. A structure is the same when its name and the name, file offset,
+    offset and value of each of its fields are.
+
+    Where a header or a structure is, and the lines of dump_info() that are
+    neither, are not compared.
+
+    Return a line for each header or structure that only one of the two has.
+    """
+
+    info_headers, info_structures = _dump_info_contents(dump_info)
+    dict_headers, dict_structures = _dump_dict_contents(dump_dict)
+    return [
+        f"only in {where}: {what} {item}"
+        for where, what, items in (
+            ("dump_info()", "header", info_headers - dict_headers),
+            ("dump_dict()", "header", dict_headers - info_headers),
+            ("dump_info()", "structure", info_structures - dict_structures),
+            ("dump_dict()", "structure", dict_structures - info_structures),
+        )
+        for item in items.elements()
+    ]
 
 
 def _create_pe(virtual_size, size_of_raw_data):
