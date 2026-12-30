@@ -7315,7 +7315,8 @@ class PE:
                 resource_type_dict = {}
 
                 if res_type.name is not None:
-                    resource_type_dict["Name"] = res_type.name
+                    # Not "Name", which is a field of the structure
+                    resource_type_dict["Resource name"] = res_type.name
                 else:
                     resource_type_dict["Id"] = (
                         res_type.struct.Id,
@@ -7333,7 +7334,7 @@ class PE:
                         resource_id_dict = {}
 
                         if resource_id.name is not None:
-                            resource_id_dict["Name"] = resource_id.name
+                            resource_id_dict["Resource name"] = resource_id.name
                         else:
                             resource_id_dict["Id"] = resource_id.struct.Id
 
@@ -7358,11 +7359,10 @@ class PE:
                                         ),
                                     }
                                     resource_lang_dict.update(
-                                        resource_lang.struct.dump_dict()
-                                    )
-                                    resource_lang_dict.update(
                                         resource_lang.data.struct.dump_dict()
                                     )
+                                    # Not merged: both structures have an OffsetToData
+                                    resource_lang_dict["Directory entry"] = resource_lang.struct.dump_dict()
                                     resource_id_list.append(resource_lang_dict)
                             if (
                                 hasattr(resource_id.directory, "strings")
@@ -7397,7 +7397,8 @@ class PE:
                 dbg_dict = {}
                 dump_dict["Debug information"].append(dbg_dict)
                 dbg_dict.update(dbg.struct.dump_dict())
-                dbg_dict["Type"] = DEBUG_TYPE.get(dbg.struct.Type, dbg.struct.Type)
+                # Not "Type", which is a field of the structure
+                dbg_dict["Type name"] = DEBUG_TYPE.get(dbg.struct.Type, dbg.struct.Type)
                 if dbg.entry:
                     dbg_dict["Entry"] = dbg.entry.dump_dict()
 
