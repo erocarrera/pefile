@@ -377,7 +377,7 @@ class SignatureDatabase:
             if "?" in value:
                 return value
             # V0 to V9 stand for a byte shown in the packer name, for example
-            # "Version %v3.%v4". Any value matches.
+            # "Version %v3.%v4".
             if re.fullmatch(r"V\d", value):
                 return "??"
             return int(value, 16)
