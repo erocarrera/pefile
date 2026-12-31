@@ -5982,14 +5982,14 @@ class PE:
         https://cloud.google.com/blog/topics/threat-intelligence/tracking-malware-import-hashing/
 
         Returns:
-            The hexdigest of the MD5 hash of the exported symbols.
+            The hexdigest of the MD5 hash of the imported symbols.
 
         """
 
-        impstrs = []
-        exts = ["ocx", "sys", "dll"]
         if not hasattr(self, "DIRECTORY_ENTRY_IMPORT"):
             return ""
+        imports = []
+        exts = ["ocx", "sys", "dll"]
         for entry in self.DIRECTORY_ENTRY_IMPORT:
             if isinstance(entry.dll, bytes):
                 libname = entry.dll.decode().lower()
@@ -6024,9 +6024,9 @@ class PE:
 
                 if isinstance(funcname, bytes):
                     funcname = funcname.decode()
-                impstrs.append(f"{libname.lower()}.{funcname.lower()}")
+                imports.append(f"{libname.lower()}.{funcname.lower()}")
 
-        return md5(",".join(impstrs).encode(), usedforsecurity=usedforsecurity).hexdigest()
+        return md5(",".join(imports).encode(), usedforsecurity=usedforsecurity).hexdigest()
 
     def get_exphash(self):
         """Return the exphash of the PE file.
