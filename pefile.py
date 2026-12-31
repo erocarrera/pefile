@@ -3186,11 +3186,6 @@ class PE:
                     self.__fname = Path(os.fsdecode(fname)).resolve()
                 else:
                     self.__fname = None
-            except OSError as exc:
-                msg = str(exc)
-                msg = f"{msg}" if msg else ""
-                msg = f"Unable to access file '{fname}': {msg}"
-                raise Exception(msg) from exc
             finally:
                 if fd is not None:
                     fd.close()
