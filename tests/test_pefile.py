@@ -1040,7 +1040,8 @@ class TestPEFile:
         assert not pe.set_dword_at_rva(0x103C, 0)  # file offset 0x3c is e_lfanew
         assert pe.write() == data
 
-        # Sections that follow each other in memory and in the file.
+        # Sections that follow each other in memory and in the file. As in
+        # get_data(), the raw data of the first one is the limit.
         data = bytearray(_create_pe(0x1000, 0x1000) + b"\xcc" * 0x200)
         struct.pack_into("<H", data, 64 + 4 + 2, 2)  # NumberOfSections
         struct.pack_into(
@@ -1048,6 +1049,7 @@ class TestPEFile:
         )
         pe = pefile.PE(data=bytes(data))
 
-        assert pe.set_dword_at_rva(0x1FFE, 0x41414141)
-        assert pe.get_word_at_rva(0x1FFE) == 0x4141
-        assert pe.get_word_at_rva(0x2000) == 0x4141
+        assert not pe.set_dword_at_rva(0x1FFE, 0x41414141)
+        assert pe.write() == data
+        assert pe.set_word_at_rva(0x1FFE, 0x4141)
+        assert pe.set_word_at_rva(0x2000, 0x4141)
