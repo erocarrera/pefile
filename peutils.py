@@ -460,22 +460,15 @@ def is_pe_file(pe):
     types of checks, and whether a PE file gets loaded varies between different
     versions.
     """
-    # IMAGE_DOS_SIGNATURE is checked during initial parsing, redundantly included for completeness
-    from pefile import IMAGE_DOS_SIGNATURE
-    if pe.DOS_HEADER.e_magic != IMAGE_DOS_SIGNATURE:
-        print(f"{pe.DOS_HEADER.e_magic=} does not equal {IMAGE_DOS_SIGNATURE=}")
+    if pe.DOS_HEADER.e_magic != pefile.IMAGE_DOS_SIGNATURE:
         return False
 
-    # IMAGE_NT_SIGNATURE is checked during initial parsing, redundantly included for completeness
-    from pefile import IMAGE_NT_SIGNATURE
-    if pe.NT_HEADERS.Signature != IMAGE_NT_SIGNATURE:
-        print(f"{pe.NT_HEADERS.Signature=} does not equal {IMAGE_NT_SIGNATURE=}")
+    if pe.NT_HEADERS.Signature != pefile.IMAGE_NT_SIGNATURE:
         return False
 
     for section in pe.sections:
         raw_data_end = section.PointerToRawData + section.SizeOfRawData
         if raw_data_end > len(pe.__data__):
-            print(f"{section.PointerToRawData=} + {section.SizeOfRawData=} > {len(pe.__data__)=}")
             return False
 
     return True
