@@ -138,7 +138,6 @@ ignore = [
     "SIM102",   # collapsible-if
     "SIM108",   # if-else-block-instead-of-if-exp
     "SIM115",   # open-file-with-context-handler
-    "T201",     # print
     "TD002",    # missing-todo-author
     "TD003",    # missing-todo-link
     "TRY002",   # raise-vanilla-class
@@ -147,6 +146,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"pefile.py" = ["T201"]  # print
 "peutils.py" = ["F841"]  # unused-variable
 "tests/*" = ["S101"]  # assert 
 

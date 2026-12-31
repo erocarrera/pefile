@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import pefile
-from tests import LIEF_TESTS, PE_32, POCS_TESTS, REGRESSION_TESTS, _create_low_alignment_pe, _create_pe
+from tests import LIEF_TESTS, PE_32, PE_64, POCS_TESTS, REGRESSION_TESTS, _create_low_alignment_pe, _create_pe
 
 # do not truncate outputs
 pefile.MAX_SECTIONS = 128000
@@ -204,6 +204,35 @@ class TestPEFile:
         assert pe.DIRECTORY_ENTRY_DEBUG[0].entry is None
         pe.close()
 
+    def test_dump_dict_includes_unwind_data(self):
+        """dump_dict() must list the exception directory entries and their
+        unwind info, as dump_info() does.
+        """
+
+        data = bytearray(PE_64)
+        with pefile.PE(data=bytes(data), fast_load=True) as pe:
+            offset = pe.get_offset_from_rva(0x400)
+            directory = pe.OPTIONAL_HEADER.DATA_DIRECTORY[
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXCEPTION"]
+            ].get_file_offset()
+
+        # RUNTIME_FUNCTION: BeginAddress, EndAddress, UnwindData
+        struct.pack_into("<III", data, offset, 0x1E0, 0x1F0, 0x410)
+        # UNWIND_INFO: version 1, a 4-byte prolog, one UWOP_ALLOC_SMALL code
+        struct.pack_into("<BBBBBBxx", data, offset + 0x10, 0x01, 4, 1, 0, 4, 0x22)
+        struct.pack_into("<II", data, directory, 0x400, 12)
+
+        with pefile.PE(data=bytes(data)) as pe:
+            assert "Unwind codes: .ALLOCSTACK 0x18" in pe.dump_info()
+            (rf_dict,) = pe.dump_dict()["Unwind data for exception handling"]
+
+        assert rf_dict["Structure"] == "RUNTIME_FUNCTION"
+        assert rf_dict["BeginAddress"]["Value"] == 0x1E0
+        assert rf_dict["UnwindData"]["Value"] == 0x410
+        assert rf_dict["Unwind info"]["Structure"] == "UNWIND_INFO"
+        assert rf_dict["Unwind info"]["SizeOfProlog"]["Value"] == 4
+        assert rf_dict["Unwind info"]["Unwind codes"] == [".ALLOCSTACK 0x18"]
+
     def test_dump_info_malformed_ex_dllcharacteristics(self):
         """dump_info() must not raise AttributeError when an
         IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS entry is too short to
@@ -261,6 +290,9 @@ class TestPEFile:
         pe = pefile.PE(data=bytes(data))
         assert pe.DIRECTORY_ENTRY_DEBUG[0].entry is not None
         assert "IMAGE_DLLCHARACTERISTICS_EX_CET_COMPAT" in pe.dump_info()
+        (dbg_dict,) = pe.dump_dict()["Debug information"]
+        assert dbg_dict["Entry"]["Structure"] == "IMAGE_DEBUG_EX_DLLCHARACTERISTICS"
+        assert dbg_dict["Entry"]["ExDllCharacteristics"]["Value"] == 1
         pe.close()
 
     def test_old_style_delay_import_phmod(self):
@@ -381,6 +413,32 @@ class TestPEFile:
         assert image[va:va + raw_size] == b"\xcc" * raw_size, "raw section content must be preserved"
         bss_region = image[va + raw_size:va + vsize]
         assert bss_region == b"\x00" * (vsize - raw_size), "BSS region (VirtualSize - SizeOfRawData) must be zero-padded"
+
+    def test_virtual_size_zero_padding_is_bounded(self):
+        """A bogus VirtualSize must not make the mapped image huge.
+
+        VirtualSize is read from the section header and can be up to 4 GiB.
+        The BSS zero-padding has to stay within max_virtual_address, the
+        same limit that already applies to VirtualAddress.
+        """
+        raw_size = 0x200
+        pe = pefile.PE(data=_create_pe(0x01000000, raw_size))
+        va = pe.sections[0].VirtualAddress
+
+        image = pe.get_memory_mapped_image(max_virtual_address=0x2000)
+        assert len(image) == 0x2000
+        assert image[va:va + raw_size] == b"\xcc" * raw_size
+        assert image[va + raw_size:] == b"\x00" * (0x2000 - va - raw_size)
+
+        # With the default limit a VirtualSize below it is still honoured.
+        image = pe.get_memory_mapped_image()
+        assert len(image) == va + 0x01000000
+
+        # Raw data crossing max_virtual_address is not truncated.
+        pe = pefile.PE(data=_create_pe(0x01000000, 0x2000))
+        image = pe.get_memory_mapped_image(max_virtual_address=0x2000)
+        assert len(image) == va + 0x2000
+        assert image[va:] == b"\xcc" * 0x2000
 
     def test_section_get_data_before_raw_data_start_returns_empty(self):
         """Requests for addresses below the section's raw data must not wrap.
@@ -665,6 +723,25 @@ class TestPEFile:
         pe.merge_modified_section_data()
         assert bytes(pe.__data__) == data
 
+    def test_small_file_alignment_section_pointer_to_raw_data(self):
+        # Issue #421: UEFI images can have FileAlignment 0x20 with
+        # SectionAlignment 0x1000. The Windows loader rejects those, so their
+        # PointerToRawData must not be rounded down to a sector boundary.
+        # Rounding 0x240 down to 0x200 made RVA->offset lookups (e.g. for the
+        # debug directory) read unrelated data.
+        # https://github.com/erocarrera/pefile/issues/421
+        data = bytearray(_create_pe(0x200, 0x200))
+        opt_offset = 64 + 4 + 20
+        section_offset = opt_offset + 0xE0
+        struct.pack_into("<I", data, opt_offset + 0x24, 0x20)  # FileAlignment
+        struct.pack_into("<I", data, section_offset + 20, 0x240)  # PointerToRawData
+        data[0x240:0x244] = b"UEFI"
+
+        pe = pefile.PE(data=bytes(data))
+        assert pe.sections[0].get_PointerToRawData_adj() == 0x240
+        assert pe.get_offset_from_rva(0x1000) == 0x240
+        assert pe.get_data(0x1000, 4) == b"UEFI"
+
     def test_page_section_with_header_import_rva(self):
         """Issue #273: PAGE section with write+execute flags triggers is_driver()
         during parse_sections() before PE.header was assigned.
@@ -883,6 +960,29 @@ class TestPEFile:
         pe = pefile.PE(POCS_TESTS / "tinydrivXP.sys")
         assert pe.verify_checksum()
 
+    @pytest.mark.parametrize(
+        ("new_image_base", "expected"),
+        [(0x00500000, 0x0050), (0x00300000, 0x0030), (0x12340000, 0x1234)],
+    )
+    def test_relocate_image_based_high(self, new_image_base, expected):
+        """IMAGE_REL_BASED_HIGH adds the high 16 bits of the delta to a 16-bit
+        field holding the high half of a 32-bit address, i.e. the new value is
+        HIWORD((field << 16) + delta), as in the Windows/ReactOS loaders.
+        """
+        data = bytearray(_create_pe(0x200, 0x200))
+        opt_offset = 64 + 4 + 20
+        # IMAGE_DIRECTORY_ENTRY_BASERELOC (index 5): one block at RVA 0x1100.
+        struct.pack_into("<II", data, opt_offset + 0x60 + 5 * 8, 0x1100, 12)
+        # Block for page 0x1000: one IMAGE_REL_BASED_HIGH entry at offset 0,
+        # padded with IMAGE_REL_BASED_ABSOLUTE.
+        struct.pack_into("<IIHH", data, 0x400 + 0x100, 0x1000, 12, (1 << 12) | 0, 0)
+        # High half of ImageBase (0x00400000).
+        struct.pack_into("<H", data, 0x400, 0x0040)
+
+        pe = pefile.PE(data=bytes(data))
+        assert pe.OPTIONAL_HEADER.ImageBase == 0x00400000
+        pe.relocate_image(new_image_base)
+        assert pe.get_word_at_rva(0x1000) == expected
     def test_write_same_file_after_field_update(self):
         """Issue #271: Writing back to the same file-backed PE after updating
         header fields must close the underlying mmap before reopening for write.

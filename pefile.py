@@ -2851,6 +2851,7 @@ class PE:
             "I,GuardXFGTableDispatchFunctionPointer",
             "I,CastGuardOsDeterminedFailureMode",
             "I,GuardMemcpyFunctionPointer",
+            "I,UmaFunctionPointers",
         ),
     )
 
@@ -2909,6 +2910,7 @@ class PE:
             "Q,GuardXFGTableDispatchFunctionPointer",
             "Q,CastGuardOsDeterminedFailureMode",
             "Q,GuardMemcpyFunctionPointer",
+            "Q,UmaFunctionPointers",
         ),
     )
 
@@ -2962,6 +2964,7 @@ class PE:
         max_repeated_symbol=_POSITIONAL_ARGUMENT_UNSET,
         max_offset=0x10000000,
         max_repeated_import_addresses=15,
+        skip_parse=False,
     ):
 
         if positional_deprecated:
@@ -3040,6 +3043,9 @@ class PE:
             4: PE.__IMAGE_INDIR_CONTROL_TRANSFER_DYNAMIC_RELOCATION_format__,
             5: PE.__IMAGE_SWITCHTABLE_BRANCH_DYNAMIC_RELOCATION_format__,
         }
+
+        if skip_parse:
+            return
 
         try:
             self.__parse__(name, data, fast_load, max_offset)
@@ -4204,15 +4210,22 @@ class PE:
             )
             return None
 
-        # load config directory size can be less than represented by 'fmt' variable;
-        # generate truncated fmt corresponding to the load config directory size
+        if (
+            load_config_dir_sz is None
+            or load_config_dir_sz < STRUCT_SIZEOF_TYPES["I"]
+        ):
+            # The size can't be read, or doesn't even cover the Size field
+            load_config_dir_sz = Structure(fmt).sizeof()
+
+        # The load config directory can have fewer fields than the format has;
+        # truncate to the fields that fit entirely in that size
         fields_counter = 0
         cumulative_sz = 0
         for field in fmt[1]:
-            fields_counter += 1
             cumulative_sz += STRUCT_SIZEOF_TYPES[field.split(",")[0]]
-            if cumulative_sz == load_config_dir_sz:
+            if cumulative_sz > load_config_dir_sz:
                 break
+            fields_counter += 1
         fmt = fmt[0], fmt[1][:fields_counter]
 
         load_config = None
@@ -4387,7 +4400,17 @@ class PE:
 
             override_rvas = []
             for _ in range(func_info.RvaSize // 4):
-                override_rvas.append(struct.unpack("<I", self.get_data(rva, 4))[0])
+                try:
+                    data = self.get_data(rva, 4)
+                except PEFormatError:
+                    data = b""
+                if len(data) < 4:
+                    self.__warnings.append(
+                        "Invalid function override RVA list. "
+                        f"Can't read data at RVA: {rva:#x}"
+                    )
+                    return func_relocs, bdd_relocs
+                override_rvas.append(struct.unpack("<I", data)[0])
                 rva += 4
 
             relocations = self.parse_image_base_relocation_list(
@@ -5950,14 +5973,14 @@ class PE:
         https://cloud.google.com/blog/topics/threat-intelligence/tracking-malware-import-hashing/
 
         Returns:
-            The hexdigest of the MD5 hash of the exported symbols.
+            The hexdigest of the MD5 hash of the imported symbols.
 
         """
 
-        impstrs = []
-        exts = ["ocx", "sys", "dll"]
         if not hasattr(self, "DIRECTORY_ENTRY_IMPORT"):
             return ""
+        imports = []
+        exts = ["ocx", "sys", "dll"]
         for entry in self.DIRECTORY_ENTRY_IMPORT:
             if isinstance(entry.dll, bytes):
                 libname = entry.dll.decode().lower()
@@ -5992,9 +6015,9 @@ class PE:
 
                 if isinstance(funcname, bytes):
                     funcname = funcname.decode()
-                impstrs.append(f"{libname.lower()}.{funcname.lower()}")
+                imports.append(f"{libname.lower()}.{funcname.lower()}")
 
-        return md5(",".join(impstrs).encode(), usedforsecurity=usedforsecurity).hexdigest()
+        return md5(",".join(imports).encode(), usedforsecurity=usedforsecurity).hexdigest()
 
     def get_exphash(self):
         """Return the exphash of the PE file.
@@ -6467,7 +6490,13 @@ class PE:
                 mapped_data = mapped_data[:padding_length]
 
             section_data = section.get_data()
-            virtual_size = section.Misc_VirtualSize
+            # VirtualSize comes straight from the section header and may be up
+            # to 4 GiB. Like VirtualAddress, keep the zero-padding of this
+            # section within max_virtual_address (raw data is never truncated).
+            virtual_size = min(
+                section.Misc_VirtualSize,
+                max(len(section_data), max_virtual_address - VirtualAddress_adj),
+            )
             if virtual_size and len(section_data) != virtual_size:
                 # Only Misc_VirtualSize bytes belong in the mapped view.
                 if virtual_size < len(section_data):
@@ -7174,13 +7203,13 @@ class PE:
                         file_info.append(entry.dump_dict())
 
                         if hasattr(entry, "StringTable"):
-                            stringtable_dict = {}
                             for st_entry in entry.StringTable:
                                 file_info.append(st_entry.dump_dict())
-                                stringtable_dict["LangID"] = st_entry.LangID
+                                # One dictionary per table: each language has the same keys
+                                stringtable_dict = {"LangID": st_entry.LangID}
                                 for str_entry in st_entry.entries.items():
                                     stringtable_dict[str_entry[0]] = str_entry[1]
-                            file_info.append(stringtable_dict)
+                                file_info.append(stringtable_dict)
 
                         elif hasattr(entry, "Var"):
                             for var_entry in entry.Var:
@@ -7360,6 +7389,8 @@ class PE:
                 dump_dict["Debug information"].append(dbg_dict)
                 dbg_dict.update(dbg.struct.dump_dict())
                 dbg_dict["Type"] = DEBUG_TYPE.get(dbg.struct.Type, dbg.struct.Type)
+                if dbg.entry:
+                    dbg_dict["Entry"] = dbg.entry.dump_dict()
 
         if self.has_relocs():
             dump_dict["Base relocations"] = []
@@ -7375,6 +7406,21 @@ class PE:
                         reloc_dict["Type"] = RELOCATION_TYPE[reloc.type][16:]
                     except KeyError:
                         reloc_dict["Type"] = reloc.type
+
+        if (
+            hasattr(self, "DIRECTORY_ENTRY_EXCEPTION")
+            and len(self.DIRECTORY_ENTRY_EXCEPTION) > 0
+        ):
+            dump_dict["Unwind data for exception handling"] = []
+            for rf in self.DIRECTORY_ENTRY_EXCEPTION:
+                rf_dict = rf.struct.dump_dict()
+                dump_dict["Unwind data for exception handling"].append(rf_dict)
+                if hasattr(rf, "unwindinfo") and rf.unwindinfo is not None:
+                    unwind_dict = rf.unwindinfo.dump_dict()
+                    unwind_dict["Unwind codes"] = [
+                        str(c) for c in rf.unwindinfo.UnwindCodes if c.is_valid()
+                    ]
+                    rf_dict["Unwind info"] = unwind_dict
 
         return dump_dict
 
@@ -7676,11 +7722,12 @@ class PE:
                             # Fix the high 16-bits of a relocation
                             #
                             # Add high 16-bits of relocation_difference to the
-                            # 16-bit value at RVA=entry.rva
+                            # 16-bit value at RVA=entry.rva, which holds the high
+                            # 16 bits of a 32-bit address
                             self.set_word_at_rva(
                                 entry.rva,
                                 (
-                                    self.get_word_at_rva(entry.rva)
+                                    (self.get_word_at_rva(entry.rva) << 16)
                                     + relocation_difference
                                     >> 16
                                 )
@@ -7833,7 +7880,7 @@ class PE:
                     hasattr(load_config, "GuardRFFailureRoutineFunctionPointer")
                     and load_config.GuardRFFailureRoutineFunctionPointer
                 ):
-                    load_config.GuardRFVerifyStackPointerFunctionPointer += (
+                    load_config.GuardRFFailureRoutineFunctionPointer += (
                         relocation_difference
                     )
                 if (
@@ -7887,6 +7934,11 @@ class PE:
                     and load_config.GuardMemcpyFunctionPointer
                 ):
                     load_config.GuardMemcpyFunctionPointer += relocation_difference
+                if (
+                    hasattr(load_config, "UmaFunctionPointers")
+                    and load_config.UmaFunctionPointers
+                ):
+                    load_config.UmaFunctionPointers += relocation_difference
 
     def verify_checksum(self):
         return self.OPTIONAL_HEADER.CheckSum == self.generate_checksum()
@@ -8122,11 +8174,13 @@ class PE:
         return self.__data__[:]
 
     def adjust_PointerToRawData(self, val):
-        # The alignment factor (in bytes) that is used to align the raw data of sections in
-        # the image file. The value should be a power of 2 between 512 and 64 K, inclusive.
-        # The default is 512. If the SectionAlignment is less than the architecture's page
-        # size, then FileAlignment must match SectionAlignment.
-        # https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#optional-header-windows-specific-fields-image-only
+        """The alignment factor (in bytes) that is used to align the raw data of sections in
+        the image file. The value should be a power of 2 between 512 and 64 K, inclusive.
+        The default is 512. If the SectionAlignment is less than the architecture's page
+        size, then FileAlignment must match SectionAlignment.
+        https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#optional-header-windows-specific-fields-image-only.
+
+        """
         if self.OPTIONAL_HEADER.FileAlignment >= MIN_VALID_FILE_ALIGNMENT:
             # If it's not a power of two, report it:
             if (
@@ -8147,6 +8201,16 @@ class PE:
         # 0x160 / VirtualAddress 0x1a0, and rounding that down to 0 sends the
         # resource directory RVA->offset lookup into the MZ header.
         if self.OPTIONAL_HEADER.SectionAlignment < 0x1000:
+            return val
+
+        # The Windows loader rejects images whose FileAlignment is neither a
+        # multiple of the sector size nor equal to the SectionAlignment, whether
+        # or not PointerToRawData is rounded. So there is no Windows behaviour
+        # to mirror and the sector rounding below doesn't apply. Such images are
+        # common outside Windows, e.g. UEFI binaries with FileAlignment 0x20 and
+        # SectionAlignment 0x1000, whose loaders use PointerToRawData as is.
+        # Rounding it down there makes RVA to offset lookups read the wrong data.
+        if 0 < self.OPTIONAL_HEADER.FileAlignment < MIN_VALID_FILE_ALIGNMENT:
             return val
 
         # (val // SECTOR_SIZE) * SECTOR_SIZE

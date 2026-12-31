@@ -42,8 +42,8 @@ def _load_test_files():
 )
 def test_pe_image_regression_test(pe_filename, regenerate):
     pe = pefile.PE(pe_filename)
-    pe_file_data = pe.dump_info()
     pe.dump_dict()  # Make sure that it does not fail
+    pe_file_data = pe.dump_info()
     pe_file_data = pe_file_data.replace("\n\r", "\n")
 
     control_data_filename = f"{pe_filename}.dmp"
@@ -61,12 +61,12 @@ def test_pe_image_regression_test(pe_filename, regenerate):
     ).hexdigest()
     control_data_hash = sha256(control_data).hexdigest()
 
-    diff_lines_added_count = 0
-    diff_lines_removed_count = 0
+    diff_lines_added = 0
+    diff_lines_removed = 0
     lines_to_ignore = 0
 
     if control_data_hash != pe_file_data_hash:
-        print(f"\nHash differs for [{PurePath(pe_filename).name}]")
+        sys.stdout.write(f"\nHash differs for [{PurePath(pe_filename).name}]\n")
 
         control_file_lines = list(control_data.decode("utf-8").splitlines())
         pefile_lines = pe_file_data.splitlines()
@@ -77,13 +77,12 @@ def test_pe_image_regression_test(pe_filename, regenerate):
         for line in diff:
             # Count all changed lines
             if line.startswith("+ "):
-                diff_lines_added_count += 1
-                # Windows returns slightly different date strings,
-                # ignore those.
+                diff_lines_added += 1
+                # Windows returns slightly different date strings, ignore those
                 if "TimeDateStamp" in line:
                     lines_to_ignore += 1
             if line.startswith("- "):
-                diff_lines_removed_count += 1
+                diff_lines_removed += 1
                 # Same as before, the condition is here, in both
                 # places because we want to count only the lines in
                 # which TimeDateStamp appears that are different, the
@@ -92,11 +91,10 @@ def test_pe_image_regression_test(pe_filename, regenerate):
                     lines_to_ignore += 1
 
         if (
-            diff_lines_removed_count == diff_lines_added_count
-            and lines_to_ignore
-            == diff_lines_removed_count + diff_lines_added_count
+            diff_lines_added == diff_lines_removed
+            and lines_to_ignore == diff_lines_added + diff_lines_removed
         ):
-            print("Differences are in TimeDateStamp formatting, ignoring...")
+            sys.stdout.write("Differences are in TimeDateStamp formatting, ignoring...\n")
 
         else:
             assert pe_file_data == control_data.decode("utf-8")

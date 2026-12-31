@@ -51,3 +51,26 @@ class TestSignatureGeneration:
         with pefile.PE(data=bytes(PE_32), fast_load=True) as pe:
             pe.sections[0].SizeOfRawData = 3
             assert peutils.SignatureDatabase().generate_section_signatures(pe, "sample", 4) == "\n"
+
+
+class TestLoadDatabase:
+    SIGNATURE = "[{}]\r\nsignature = 4D 5A\r\nep_only = true\r\n"
+
+    @pytest.mark.parametrize("from_url", [False, True], ids=["path", "url"])
+    @pytest.mark.parametrize(
+        ("name", "encoding"),
+        [("sample", "ascii"), ("caf\xe9", "utf-8"), ("caf\xe9", "latin-1")],
+    )
+    def test_load_file(self, tmp_path, name, encoding, from_url):
+        path = tmp_path / "userdb.txt"
+        path.write_bytes(self.SIGNATURE.format(name).encode(encoding))
+        database = peutils.SignatureDatabase(path.as_uri() if from_url else path)
+        assert database.match_data(b"MZ") == (0, [[name]])
+
+    def test_load_bytes(self):
+        database = peutils.SignatureDatabase(data=self.SIGNATURE.format("sample").encode())
+        assert database.match_data(b"MZ") == (0, [["sample"]])
+
+    def test_missing_file(self, tmp_path):
+        with pytest.raises(OSError, match="missing"):
+            peutils.SignatureDatabase((tmp_path / "missing.txt").as_uri())

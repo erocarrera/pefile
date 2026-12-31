@@ -8,6 +8,7 @@ import os
 import re
 import string
 import urllib.request
+import warnings
 from pathlib import Path
 
 import pefile
@@ -244,6 +245,10 @@ class SignatureDatabase:
             # Load the corresponding tree of signatures
             signatures = self.signature_tree_eponly_true
 
+        else:
+            signatures = self.signature_tree_eponly_false
+            scan_addresses = range(len(data))
+
         # For each start address, check if any signature matches
         matches = []
         for idx in scan_addresses:
@@ -296,14 +301,11 @@ class SignatureDatabase:
 
             # If a wildcard is found keep scanning the signature ignoring the byte
             if "??" in match:
-                match_tree_alternate = match.get("??", None)
-                data_remaining = data[idx + 1 :]
-                if data_remaining:
-                    matched_names.extend(
-                        self.__match_signature_tree(
-                            match_tree_alternate, data_remaining, idx + depth + 1,
-                        ),
-                    )
+                matched_names.extend(
+                    self.__match_signature_tree(
+                        match["??"], data[idx + 1 :], idx + depth + 1,
+                    ),
+                )
 
             if self.__has_nibble_wildcards:
                 for wildcard in ((0xF0, byte & 0xF0), (0x0F, byte & 0x0F)):
@@ -338,25 +340,24 @@ class SignatureDatabase:
     def __load(self, filename=None, data=None):
 
         if filename is not None:
-            # If the path does not exist, attempt to open a URL
+            # If the path does not exist, attempt to open a URL. Any OSError is
+            # raised back to the user.
             if not Path(os.fsdecode(filename)).exists():
-                try:
-                    sig_f = urllib.request.urlopen(filename)
+                with urllib.request.urlopen(filename) as sig_f:
                     sig_data = sig_f.read()
-                    sig_f.close()
-                except OSError:
-                    # Let this be raised back to the user...
-                    raise
             else:
-                # Get the data for a file
-                try:
-                    with open(filename) as f:
-                        sig_data = f.read()
-                except OSError:
-                    # Let this be raised back to the user...
-                    raise
+                with open(filename, "rb") as sig_f:
+                    sig_data = sig_f.read()
         else:
             sig_data = data
+
+        if isinstance(sig_data, (bytes, bytearray)):
+            try:
+                sig_data = sig_data.decode("utf-8")
+            except UnicodeDecodeError:
+                # Every byte is valid in Latin-1, and only the packer names can
+                # contain non-ASCII characters.
+                sig_data = sig_data.decode("latin-1")
 
         # If the file/URL could not be read or no "raw" data
         # was provided there's nothing else to do
@@ -374,10 +375,16 @@ class SignatureDatabase:
                     return (0xF0, int(value[0], 16) << 4)
             if "?" in value:
                 return value
+            # V0 to V9 stand for a byte shown in the packer name, for example
+            # "Version %v3.%v4".
+            if re.fullmatch(r"V\d", value):
+                return "??"
             return int(value, 16)
 
         # Parse all the signatures in the file
         matches = self.parse_sig.findall(sig_data)
+
+        ignored_signatures = []
 
         # For each signature, get the details and load it into the signature tree
         for (
@@ -391,6 +398,14 @@ class SignatureDatabase:
             ep_only = bool(ep_only.strip().lower() == "true")
             section_start_only = bool(section_start_only == "true")
 
+            try:
+                signature_bytes = [to_byte(b) for b in signature.split()]
+            except ValueError:
+                # Some databases contain undocumented patterns (such as J1) or
+                # plain text. Skip these signatures and load the others.
+                ignored_signatures.append(packer_name)
+                continue
+
             if section_start_only:
                 tree = self.signature_tree_section_start
                 self.signature_count_section_start += 1
@@ -403,8 +418,6 @@ class SignatureDatabase:
 
             depth = 0
 
-            signature_bytes = [to_byte(b) for b in signature.split()]
-
             for idx, byte in enumerate(signature_bytes, start=1):
                 if idx == len(signature_bytes):
                     tree[byte] = tree.get(byte, {})
@@ -416,6 +429,13 @@ class SignatureDatabase:
                 depth += 1
 
             self.max_depth = max(self.max_depth, depth)
+
+        if ignored_signatures:
+            warnings.warn(
+                f"Ignored {len(ignored_signatures)} signatures with unsupported "
+                f"patterns, the first one is {ignored_signatures[0]!r}",
+                stacklevel=3,
+            )
 
 
 def is_valid(pe):
