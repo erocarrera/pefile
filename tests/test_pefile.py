@@ -1068,3 +1068,43 @@ class TestPEFile:
         finally:
             if was_enabled:
                 gc.enable()
+
+    def test_set_bytes_at_rva_past_raw_data(self):
+        """An RVA past SizeOfRawData has no file data, writing to it must fail
+        instead of overwriting whatever that file offset holds.
+        """
+        # VirtualSize 0x2000, SizeOfRawData 0x200. The appended bytes stand for
+        # the data that follows the section in the file.
+        data = _create_pe(0x2000, 0x200) + b"\xaa" * 0x200
+        pe = pefile.PE(data=data)
+
+        assert not pe.set_dword_at_rva(0x1200, 0x41414141)
+        assert not pe.set_dword_at_rva(0x11FE, 0x41414141)  # crosses the end
+        assert pe.write() == data
+
+        assert pe.set_dword_at_rva(0x11FC, 0x41414141)  # ends at the end
+        assert pe.get_dword_at_rva(0x11FC) == 0x41414141
+
+        # A section without raw data, like .bss: its RVAs map onto the headers.
+        section_header = 64 + 4 + 20 + 0xE0
+        data = bytearray(_create_pe(0x1000, 0x200))
+        # SizeOfRawData, PointerToRawData
+        struct.pack_into("<II", data, section_header + 16, 0, 0)
+        pe = pefile.PE(data=bytes(data))
+
+        assert not pe.set_dword_at_rva(0x103C, 0)  # file offset 0x3c is e_lfanew
+        assert pe.write() == data
+
+        # Sections that follow each other in memory and in the file. As in
+        # get_data(), the raw data of the first one is the limit.
+        data = bytearray(_create_pe(0x1000, 0x1000) + b"\xcc" * 0x200)
+        struct.pack_into("<H", data, 64 + 4 + 2, 2)  # NumberOfSections
+        struct.pack_into(
+            "<8sIIII", data, section_header + 40, b".data", 0x200, 0x2000, 0x200, 0x1400
+        )
+        pe = pefile.PE(data=bytes(data))
+
+        assert not pe.set_dword_at_rva(0x1FFE, 0x41414141)
+        assert pe.write() == data
+        assert pe.set_word_at_rva(0x1FFE, 0x4141)
+        assert pe.set_word_at_rva(0x2000, 0x4141)
