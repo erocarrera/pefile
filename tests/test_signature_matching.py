@@ -69,3 +69,24 @@ class TestNibbleWildcards:
         database = peutils.SignatureDatabase(data="[sample]\nsignature = 4D 5A\nep_only = false\n")
         assert database.match_data(b"xxMZ", ep_only=False) == [(2, [["sample"]])]
         assert database.match_data(b"xxxx", ep_only=False) == []
+
+
+class TestUnsupportedPatterns:
+    @pytest.mark.parametrize("pattern", ["41 J1 42", "41 ON LY 42", "41 ?: 42", "41 V 42"])
+    def test_other_signatures_are_loaded(self, pattern):
+        data = (
+            "[before]\nsignature = 4D 5A\nep_only = true\n"
+            f"[ignored]\nsignature = {pattern}\nep_only = true\n"
+            "[after]\nsignature = 50 4B\nep_only = true\n"
+        )
+        with pytest.warns(UserWarning, match="Ignored 1 signatures .* 'ignored'"):
+            database = peutils.SignatureDatabase(data=data)
+        assert database.signature_count_eponly_true == 2
+        assert database.match_data(b"MZ") == (0, [["before"]])
+        assert database.match_data(b"PK") == (0, [["after"]])
+        assert database.match_data(b"A") == []
+
+    def test_version_placeholder_matches_any_byte(self):
+        database = database_for("25 50 44 46 2D V3 2E V4", "PDF %v3.%v4")
+        assert database.match_data(b"%PDF-1.7") == (0, [["PDF %v3.%v4"]])
+        assert database.match_data(b"%PDF-1,7") == []
