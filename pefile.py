@@ -8313,6 +8313,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "exports":
         pe = PE(args.filename)
+        if not hasattr(pe, "DIRECTORY_ENTRY_EXPORT"):
+            return
         for exp in pe.DIRECTORY_ENTRY_EXPORT.symbols:
             print(
                 hex(pe.OPTIONAL_HEADER.ImageBase + exp.address), exp.name, exp.ordinal
