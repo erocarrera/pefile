@@ -7529,13 +7529,16 @@ class PE:
         """Overwrite the bytes at the given file offset with the given string.
 
         Return True if successful, False otherwise. It can fail if the
-        offset is outside the file's boundaries.
+        offset is outside the file's boundaries, or if part of the data would
+        fall past the end of the file.
         """
 
         if not isinstance(data, bytes):
             raise TypeError("data should be of type: bytes")
 
-        if 0 <= offset < len(self.__data__):
+        if 0 <= offset < len(self.__data__) and offset + len(data) <= len(
+            self.__data__
+        ):
             self.set_data_bytes(offset, data)
         else:
             return False
