@@ -3916,7 +3916,6 @@ class PE:
             # IMAGE_DIRECTORY_ENTRY_RESERVED not processed
         )
 
-        # MAX_IMPORT_SYMBOLS is the limit of one parse, not of all parses so far
         self.__total_import_symbols = 0
 
         for entry in directory_parsing:
