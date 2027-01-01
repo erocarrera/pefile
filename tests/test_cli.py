@@ -34,6 +34,18 @@ def test_main_exports_command(tmp_path, capsys):
     assert lines[0] == "0x10000001 b'TST!' 1"
 
 
+def test_main_exports_without_export_directory(tmp_path, capsys):
+    path = tmp_path / "no_exports.exe"
+    data = bytearray(PE_32)
+    with pefile.PE(data=PE_32, fast_load=True) as pe:
+        offset = pe.OPTIONAL_HEADER.DATA_DIRECTORY[0].get_file_offset()
+    data[offset : offset + 8] = bytes(8)
+    path.write_bytes(data)
+
+    pefile.main(["exports", str(path)])
+    assert capsys.readouterr().out == ""
+
+
 def test_main_exports_requires_filename(capsys):
     with pytest.raises(SystemExit) as excinfo:
         pefile.main(["exports"])
