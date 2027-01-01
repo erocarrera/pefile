@@ -7823,7 +7823,10 @@ class PE:
             if hasattr(self, "DIRECTORY_ENTRY_IMPORT"):
                 for dll in self.DIRECTORY_ENTRY_IMPORT:
                     for func in dll.imports:
-                        func.address += relocation_difference
+                        # Setting ImportData.address also replaces the import
+                        # lookup table entry, which holds an RVA or an ordinal
+                        # and doesn't depend on the image base
+                        func.__dict__["address"] += relocation_difference
             if hasattr(self, "DIRECTORY_ENTRY_TLS"):
                 self.DIRECTORY_ENTRY_TLS.struct.StartAddressOfRawData += (
                     relocation_difference
