@@ -3916,6 +3916,9 @@ class PE:
             # IMAGE_DIRECTORY_ENTRY_RESERVED not processed
         )
 
+        # MAX_IMPORT_SYMBOLS is the limit of one parse, not of all parses so far
+        self.__total_import_symbols = 0
+
         for entry in directory_parsing:
             try:
                 directory_index = DIRECTORY_ENTRY[entry[0]]
@@ -6179,15 +6182,26 @@ class PE:
 
         imported_symbols = []
 
+        symbols_before = self.__total_import_symbols
+
         # Import Lookup Table. Contains ordinals or pointers to strings.
         ilt = self.get_import_table(
             original_first_thunk, max_length, contains_addresses
         )
+
+        # The Import Address Table lists the same imports again. Read it from
+        # the same count and keep the larger one: each import counts once.
+        symbols_after_ilt = self.__total_import_symbols
+        self.__total_import_symbols = symbols_before
+
         # Import Address Table. May have identical content to ILT if
         # PE file is not bound. It will contain the address of the
         # imported symbols once the binary is loaded or if it is already
         # bound.
         iat = self.get_import_table(first_thunk, max_length, contains_addresses)
+        self.__total_import_symbols = max(
+            symbols_after_ilt, self.__total_import_symbols
+        )
 
         if not iat and not ilt:
             self.__warnings.append(
