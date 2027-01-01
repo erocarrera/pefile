@@ -106,7 +106,7 @@ class TestImportsDumpDict:
         struct.pack_into("<II", data, 0xB8 + directory * 8, rva, 40)
         return bytes(data)
 
-    def test_dump_dict_keeps_name_of_import_by_ordinal(self):
+    def test_dump_dict_import_by_ordinal_with_name(self):
         """An ordinal import resolved through ordlookup keeps its name, as in dump_info()."""
         with pefile.PE(data=self.pe_with_import(0x80000000 | 23)) as pe:
             assert "WS2_32.dll.socket Ordinal[23] (Imported by Ordinal)" in pe.dump_info()
