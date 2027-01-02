@@ -5254,8 +5254,7 @@ class PE:
 
         # Process the fixed version information, get the offset and structure
         fixedfileinfo_offset = self.dword_align(
-            versioninfo_struct.sizeof() + 2 * (len(versioninfo_string) + 1),
-            version_struct.OffsetToData,
+            versioninfo_struct.sizeof() + 2 * (len(versioninfo_string) + 1)
         )
         fixedfileinfo_struct = self.__unpack_data__(
             self.__VS_FIXEDFILEINFO_format__,
@@ -5278,8 +5277,7 @@ class PE:
 
         # Get the first one
         stringfileinfo_offset = self.dword_align(
-            fixedfileinfo_offset + fixedfileinfo_struct.sizeof(),
-            version_struct.OffsetToData,
+            fixedfileinfo_offset + fixedfileinfo_struct.sizeof()
         )
 
         # Set the PE object's attribute that will contain them all
@@ -5334,8 +5332,7 @@ class PE:
                     stringtable_offset = self.dword_align(
                         stringfileinfo_offset
                         + stringfileinfo_struct.sizeof()
-                        + 2 * (len(stringfileinfo_string) + 1),
-                        version_struct.OffsetToData,
+                        + 2 * (len(stringfileinfo_string) + 1)
                     )
 
                     stringfileinfo_struct.StringTable = []
@@ -5375,8 +5372,7 @@ class PE:
                         entry_offset = self.dword_align(
                             stringtable_offset
                             + stringtable_struct.sizeof()
-                            + 2 * (len(stringtable_string) + 1),
-                            version_struct.OffsetToData,
+                            + 2 * (len(stringtable_string) + 1)
                         )
 
                         # Process all entries in the string table
@@ -5413,8 +5409,7 @@ class PE:
                             value_offset = self.dword_align(
                                 2 * (len(key) + 1)
                                 + entry_offset
-                                + string_struct.sizeof(),
-                                version_struct.OffsetToData,
+                                + string_struct.sizeof()
                             )
 
                             ustr_offset = version_struct.OffsetToData + value_offset
@@ -5437,8 +5432,7 @@ class PE:
                                 )
                             else:
                                 entry_offset = self.dword_align(
-                                    string_struct.Length + entry_offset,
-                                    version_struct.OffsetToData,
+                                    string_struct.Length + entry_offset
                                 )
 
                             stringtable_struct.entries[key] = value
@@ -5453,8 +5447,7 @@ class PE:
                             )
 
                         new_stringtable_offset = self.dword_align(
-                            stringtable_struct.Length + stringtable_offset,
-                            version_struct.OffsetToData,
+                            stringtable_struct.Length + stringtable_offset
                         )
 
                         # Check if the entry is crafted in a way that would lead
@@ -5483,8 +5476,7 @@ class PE:
                     var_offset = self.dword_align(
                         stringfileinfo_offset
                         + varfileinfo_struct.sizeof()
-                        + 2 * (len(stringfileinfo_string) + 1),
-                        version_struct.OffsetToData,
+                        + 2 * (len(stringfileinfo_string) + 1)
                     )
 
                     varfileinfo_struct.Var = []
@@ -5524,8 +5516,7 @@ class PE:
                         varword_offset = self.dword_align(
                             2 * (len(var_string) + 1)
                             + var_offset
-                            + var_struct.sizeof(),
-                            version_struct.OffsetToData,
+                            + var_struct.sizeof()
                         )
                         orig_varword_offset = varword_offset
 
@@ -5547,7 +5538,7 @@ class PE:
                                 }
 
                         new_var_offset = self.dword_align(
-                            var_offset + var_struct.Length, version_struct.OffsetToData
+                            var_offset + var_struct.Length
                         )
 
                         if (
@@ -5560,8 +5551,7 @@ class PE:
 
             # Increment and align the offset
             stringfileinfo_offset = self.dword_align(
-                stringfileinfo_struct.Length + stringfileinfo_offset,
-                version_struct.OffsetToData,
+                stringfileinfo_struct.Length + stringfileinfo_offset
             )
 
             # Check if all the StringFileInfo and VarFileInfo items have been processed
@@ -5834,8 +5824,9 @@ class PE:
         )
 
     @staticmethod
-    def dword_align(offset, base):
-        return ((offset + base + 3) & 0xFFFFFFFC) - (base & 0xFFFFFFFC)
+    def dword_align(offset, base=0):  # noqa: ARG004
+        """Align an offset within a resource structure to a 32-bit boundary."""
+        return (offset + 3) & 0xFFFFFFFC
 
     def normalize_import_va(self, va):
         # Setup image range
