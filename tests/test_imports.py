@@ -44,6 +44,32 @@ class TestImportRepetitionLimit:
         assert self.parse_repeated_imports(data, 19) == []
 
 
+class TestImportSymbolLimit:
+    def test_each_import_counts_once_per_parse(self, monkeypatch):
+        """Two DLLs with 3000 imports each are below MAX_IMPORT_SYMBOLS."""
+        count = 3000
+        # Imports by ordinal, then the null thunk.
+        table = struct.pack(f"<{count}I4x", *range(0x80000001, 0x80000001 + count))
+        # OriginalFirstThunk, TimeDateStamp, ForwarderChain, Name, FirstThunk
+        descriptor = struct.pack("<IIIII", 0x2000, 0, 0, 0x1100, 0x6000)
+        directory = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]
+        with pefile.PE(data=_create_pe(0x10000, 0x10000), fast_load=True) as pe:
+            assert pe.set_bytes_at_rva(0x1000, descriptor * 2 + bytes(20))
+            assert pe.set_bytes_at_rva(0x1100, b"a.dll\x00")
+            assert pe.set_bytes_at_rva(0x2000, table)  # Import Lookup Table
+            assert pe.set_bytes_at_rva(0x6000, table)  # Import Address Table
+            pe.OPTIONAL_HEADER.DATA_DIRECTORY[directory].VirtualAddress = 0x1000
+
+            for _ in range(2):  # a second parse must not return fewer
+                pe.parse_data_directories([directory])
+                assert [len(dll.imports) for dll in pe.DIRECTORY_ENTRY_IMPORT] == [count, count]
+            assert not pe.get_warnings()
+
+            monkeypatch.setattr(pefile, "MAX_IMPORT_SYMBOLS", 4000)  # still a limit
+            pe.parse_data_directories([directory])
+            assert sum(len(dll.imports) for dll in pe.DIRECTORY_ENTRY_IMPORT) < 2 * count
+
+
 class TestImportRename:
     @pytest.mark.parametrize("data", [PE_32, PE_64], ids=["32-bit", "64-bit"])
     def test_rename_import_to_shorter_name(self, data):
