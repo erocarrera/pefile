@@ -6467,16 +6467,15 @@ class PE:
         tools. This is a common trick to see in packed executables.
 
         If the 'ImageBase' optional argument is supplied, the file's relocations
-        will be applied to the image by calling the 'relocate_image()' method. Beware
-        that the relocation information is applied permanently.
+        will be applied to the returned data by calling the 'relocate_image()' method
+        on a copy of this object. This object is not modified.
         """
 
-        # Rebase if requested
+        # Rebasing changes the data and the parsed structures, so do it on a copy
         if ImageBase is not None:
-            # Keep a copy of the image's data before modifying it by rebasing it
-            original_data = self.__data__
-
-            self.relocate_image(ImageBase)
+            rebased = type(self)(data=self.write())
+            rebased.relocate_image(ImageBase)
+            return rebased.get_memory_mapped_image(max_virtual_address)
 
         # Collect all sections in one code block
         mapped_data = self.header
@@ -6527,10 +6526,6 @@ class PE:
                     # zero-padded in the mapped view.
                     section_data += b"\x00" * (virtual_size - len(section_data))
             mapped_data += section_data
-
-        # If the image was rebased, restore it to its original form
-        if ImageBase is not None:
-            self.__data__ = original_data
 
         return mapped_data
 

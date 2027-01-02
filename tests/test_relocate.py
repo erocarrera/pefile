@@ -1,5 +1,7 @@
 import struct
 
+import pytest
+
 import pefile
 from tests import _create_pe
 
@@ -76,3 +78,30 @@ def test_relocate_image_guard_rf_pointers():
     load_config = pe.DIRECTORY_ENTRY_LOAD_CONFIG.struct
     assert load_config.GuardRFFailureRoutineFunctionPointer == 0x501000
     assert load_config.GuardRFVerifyStackPointerFunctionPointer == 0x501004
+
+
+@pytest.mark.parametrize("from_file", [False, True])
+def test_rebased_memory_image_does_not_change_the_object(tmp_path, from_file):
+    data = bytearray(_create_pe(0x2000, 0x200))
+    opt_offset = 64 + 4 + 20
+    # One IMAGE_REL_BASED_HIGHLOW fix-up at RVA 0x1010.
+    struct.pack_into("<II", data, opt_offset + 0x60 + 5 * 8, 0x1100, 12)
+    struct.pack_into("<IIHH", data, 0x400 + 0x100, 0x1000, 12, (3 << 12) | 0x010, 0)
+    struct.pack_into("<I", data, 0x410, 0x00401234)
+
+    if from_file:
+        path = tmp_path / "relocs.exe"
+        path.write_bytes(data)
+        pe = pefile.PE(str(path))
+    else:
+        pe = pefile.PE(data=bytes(data))
+    plain = pe.get_memory_mapped_image()
+
+    first = pe.get_memory_mapped_image(ImageBase=0x00410000)
+    second = pe.get_memory_mapped_image(ImageBase=0x00410000)
+
+    assert struct.unpack_from("<I", first, 0x1010)[0] == 0x00411234
+    assert first == second
+    assert pe.OPTIONAL_HEADER.ImageBase == 0x00400000
+    assert pe.get_memory_mapped_image() == plain
+    pe.close()
