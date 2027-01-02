@@ -47,16 +47,16 @@ def test_main_exports_without_export_directory(tmp_path, capsys):
 
 
 def test_main_exports_requires_filename(capsys):
-    with pytest.raises(SystemExit) as excinfo:
+    with pytest.raises(SystemExit) as exc:
         pefile.main(["exports"])
-    assert excinfo.value.code == 2
+    assert exc.value.code == 2
     assert "filename" in capsys.readouterr().err
 
 
 def test_main_help(capsys):
-    with pytest.raises(SystemExit) as excinfo:
+    with pytest.raises(SystemExit) as exc:
         pefile.main(["--help"])
-    assert excinfo.value.code == 0
+    assert exc.value.code == 0
     out = capsys.readouterr().out
     assert "dump" in out
     assert "exports" in out
