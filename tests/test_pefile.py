@@ -294,6 +294,9 @@ class TestPEFile:
         (dbg_dict,) = pe.dump_dict()["Debug information"]
         assert dbg_dict["Entry"]["Structure"] == "IMAGE_DEBUG_EX_DLLCHARACTERISTICS"
         assert dbg_dict["Entry"]["ExDllCharacteristics"]["Value"] == 1
+        # The Type field of IMAGE_DEBUG_DIRECTORY is kept, next to its name
+        assert dbg_dict["Type"] == {"FileOffset": 0x20C, "Offset": 12, "Value": 20}
+        assert dbg_dict["Type name"] == "IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS"
         pe.close()
 
     def test_old_style_delay_import_phmod(self):
@@ -702,6 +705,53 @@ class TestPEFile:
         assert pe.get_offset_from_rva(416) == 352
         assert hasattr(pe, "DIRECTORY_ENTRY_RESOURCE")
         assert [e.id for e in pe.DIRECTORY_ENTRY_RESOURCE.entries] == [3]
+
+    def test_dump_dict_keeps_both_resource_structures(self):
+        """dump_dict() must list the IMAGE_RESOURCE_DIRECTORY_ENTRY of a resource
+        language and the IMAGE_RESOURCE_DATA_ENTRY it points to, as dump_info()
+        does. Both have an OffsetToData.
+        """
+
+        with pefile.PE(data=_create_low_alignment_pe()) as pe:
+            dump_info = pe.dump_info()
+            resources = pe.dump_dict()["Resource directory"]
+
+        assert "[IMAGE_RESOURCE_DIRECTORY_ENTRY]" in dump_info
+        assert "[IMAGE_RESOURCE_DATA_ENTRY]" in dump_info
+
+        # [directory, type entry, [type directory, id entry, [id directory, language]]]
+        lang_dict = resources[2][2][1]
+        assert lang_dict["LANG"] == 9
+        assert lang_dict["Structure"] == "IMAGE_RESOURCE_DATA_ENTRY"
+        assert lang_dict["OffsetToData"] == {"FileOffset": 0x1A8, "Offset": 0, "Value": 0x1F8}
+        assert lang_dict["Size"]["Value"] == 4
+
+        entry_dict = lang_dict["Directory entry"]
+        assert entry_dict["Structure"] == "IMAGE_RESOURCE_DIRECTORY_ENTRY"
+        assert entry_dict["Name"] == {"FileOffset": 0x1A0, "Offset": 0, "Value": 0x409}
+        assert entry_dict["OffsetToData"] == {"FileOffset": 0x1A4, "Offset": 4, "Value": 0x48}
+
+    def test_dump_dict_keeps_resource_names(self):
+        """dump_dict() must list the name of a named resource, as dump_info()
+        does. The directory entry has a Name field too.
+        """
+
+        data = bytearray(_create_low_alignment_pe())
+        # The resource section starts at 0x160. Name its type "A" and its id "A"
+        data[0x1B8:0x1BC] = b"\x01\x00A\x00"
+        struct.pack_into("<I", data, 0x170, 0x80000058)
+        struct.pack_into("<I", data, 0x188, 0x80000058)
+
+        with pefile.PE(data=bytes(data)) as pe:
+            dump_info = pe.dump_info()
+            resources = pe.dump_dict()["Resource directory"]
+
+        assert dump_info.count("Name: [A]") == 2
+        for entry_dict in (resources[1], resources[2][1]):
+            assert entry_dict["Resource name"].decode("utf-8") == "A"
+            assert entry_dict["Structure"] == "IMAGE_RESOURCE_DIRECTORY_ENTRY"
+            assert entry_dict["Name"]["Value"] == 0x80000058
+            assert "Id" not in entry_dict
 
     def test_low_alignment_header_includes_padding_before_first_section(self):
         # Issue #430: for low-alignment images (SectionAlignment < 0x1000) the
