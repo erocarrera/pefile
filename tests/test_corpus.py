@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 import pytest
 
 import pefile
-from tests import LIEF_TESTS, POCS_TESTS, REGRESSION_TESTS
+from tests import LIEF_TESTS, POCS_TESTS, REGRESSION_TESTS, dump_differences
 
 if sys.version_info >= (3, 12):
     def unified_walk(top: str | Path, **kwargs) -> Iterable[tuple[Path, list[str], list[str]]]:
@@ -42,8 +42,8 @@ def _load_test_files():
 )
 def test_pe_image_regression_test(pe_filename, regenerate):
     pe = pefile.PE(pe_filename)
-    pe.dump_dict()  # Make sure that it does not fail
     pe_file_data = pe.dump_info()
+    assert dump_differences(pe_file_data, pe.dump_dict()) == []
     pe_file_data = pe_file_data.replace("\n\r", "\n")
 
     control_data_filename = f"{pe_filename}.dmp"
