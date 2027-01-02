@@ -147,3 +147,35 @@ class TestImportsDumpDict:
             ((_, symbol),) = pe.dump_dict()["Imported symbols"]
 
         assert symbol == {"DLL": b"CUSTOM.dll", "Ordinal": 7}
+
+
+class TestOldDelayImports:
+    def test_write_keeps_virtual_addresses(self):
+        """Old delay imports are shown with RVAs, write() must keep their VAs."""
+        va = 0x401000  # the section, at file offset 0x400
+        data = bytearray(_create_pe(0x1000, 0x1000))
+        directory = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]
+        # The DataDirectory array starts at file offset 0xB8.
+        struct.pack_into("<II", data, 0xB8 + directory * 8, 0x1000, 0x40)
+        data[0x400:0x600] = bytes(0x200)
+        # grAttrs 0, then szName, phmod, pIAT, pINT, pBoundIAT, pUnloadIAT as VAs
+        fields = (0, va + 0x100, va + 0x180, va + 0x80, va + 0xA0, 0, va + 0xC0, 0)
+        struct.pack_into("<8I", data, 0x400, *fields)
+        thunks = (va + 0x140, 0x80000007)
+        struct.pack_into("<2I", data, 0x480, *thunks)
+        struct.pack_into("<2I", data, 0x4A0, *thunks)
+        data[0x500:0x509] = b"test.dll\x00"
+        data[0x542:0x546] = b"Foo\x00"
+
+        with pefile.PE(data=bytes(data)) as pe:
+            (delay_import,) = pe.DIRECTORY_ENTRY_DELAY_IMPORT
+            assert delay_import.struct.pINT == 0x10A0
+            assert [imp.name for imp in delay_import.imports] == [b"Foo", None]
+            assert pe.write() == data
+
+            # Changed fields are still written.
+            delay_import.struct.dwTimeStamp = 1
+            delay_import.imports[1].ordinal = 9
+            struct.pack_into("<I", data, 0x41C, 1)
+            struct.pack_into("<I", data, 0x4A4, 0x80000009)
+            assert pe.write() == data
