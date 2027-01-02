@@ -5794,6 +5794,8 @@ class PE:
                 ):
                     forwarder_str = self.get_string_at_rva(symbol_address)
                 else:
+                    if forwarded_only:
+                        continue
                     forwarder_str = None
 
                 # File 0b1d3d3664915577ab9a32188d29bbf3542b86c7b9ce333e245496c3018819f1

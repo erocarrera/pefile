@@ -72,6 +72,37 @@ class TestExports:
         names = {exp.ordinal: exp.name for exp in pe.DIRECTORY_ENTRY_EXPORT.symbols}
         assert names == {ordinal: name.encode() if ordinal != 5 else None for ordinal, name in EXPECT_NAMES}
 
+    def _forwarded_exports_only(self, forwarded_idx, *, num_names=None):
+        data = bytearray(PE_32)
+        for idx in range(len(EXPECT_NAMES)):
+            data[0x218 + 4 * idx] = 0x01
+        forwarder_rva = data.index(b"test32.dll\x00")
+        data[forwarder_rva : forwarder_rva + 10] = b"NTDLL.Beep"
+        offset = 0x218 + 4 * forwarded_idx
+        data[offset : offset + 4] = forwarder_rva.to_bytes(4, "little")
+        if num_names is not None:
+            data[0x1F0 + 24 : 0x1F0 + 28] = num_names.to_bytes(4, "little")
+        pe = pefile.PE(data=data, fast_load=True)
+        pe.parse_data_directories(
+            directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]],
+            forwarded_exports_only=True,
+        )
+        return pe.DIRECTORY_ENTRY_EXPORT.symbols
+
+    def test_forwarded_exports_only(self):
+        """forwarded_exports_only must skip non-forwarded exports."""
+        symbols = self._forwarded_exports_only(0)
+        assert [(s.ordinal, s.name, s.forwarder) for s in symbols] == [
+            (1, b"TST!", b"NTDLL.Beep"),
+        ]
+
+    def test_forwarded_exports_only_unnamed(self):
+        """forwarded_exports_only must still return a forwarded export without a name."""
+        symbols = self._forwarded_exports_only(28, num_names=28)
+        assert [(s.ordinal, s.name, s.forwarder) for s in symbols] == [
+            (29, None, b"NTDLL.Beep"),
+        ]
+
     def test_exports64(self):
         """Iterate all exports of the 64 bit binary, and validate that they are all accepted."""
         # Update all the symbol addresses to be __ImageBase+0x01
