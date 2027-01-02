@@ -7536,8 +7536,9 @@ class PE:
         if not isinstance(data, bytes):
             raise TypeError("data should be of type: bytes")
 
-        if 0 <= offset < len(self.__data__) and offset + len(data) <= len(
-            self.__data__
+        if (
+            0 <= offset < len(self.__data__)
+            and offset + len(data) <= len(self.__data__)
         ):
             self.set_data_bytes(offset, data)
         else:
