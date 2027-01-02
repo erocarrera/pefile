@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import os
 import shutil
 import struct
 import sys
@@ -867,14 +868,31 @@ class TestPEFile:
         assert pe.get_overlay() == overlay[:-100]
         assert pe.trim() == data
 
-    def test_unable_to_read_file(self):
-        """Attempting to open a file without read permission for the user
-        should result in an error message.
-        """
+    def test_file_not_found(self, tmp_path):
+        """A missing file should raise FileNotFoundError."""
 
-        control_file_pe = REGRESSION_TESTS / "fake_PE_no_read_permissions_issue_53"
+        missing_file = tmp_path / "missing.exe"
+
         with pytest.raises(FileNotFoundError):
-            pefile.PE(control_file_pe)
+            pefile.PE(missing_file)
+
+    def test_unable_to_read_file(self, tmp_path):
+        """An unreadable file should raise PermissionError."""
+
+        if sys.platform == "win32" or (
+            hasattr(os, "geteuid") and os.geteuid() == 0
+        ):
+            pytest.skip("File permission semantics are not restrictive in this environment")
+
+        control_file_pe = tmp_path / "fake_PE_no_read_permissions"
+        control_file_pe.write_bytes(b"MZ")
+        control_file_pe.chmod(0)
+
+        try:
+            with pytest.raises(PermissionError):
+                pefile.PE(control_file_pe)
+        finally:
+            control_file_pe.chmod(0o600)
 
     def test_is_driver(self):
         """Test the is_driver check."""
