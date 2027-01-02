@@ -4,6 +4,7 @@ Copyright (c) 2005-2024 Ero Carrera <ero.carrera@gmail.com>
 
 All rights reserved.
 """
+import mmap
 import os
 import re
 import string
@@ -438,7 +439,7 @@ class SignatureDatabase:
             )
 
 
-def is_pe_file(pe):
+def is_pe_file(sample):
     """The paper "Lost in the Loader: The Many Faces of the Windows PE File
     Format" identifices three broad operations performed by software on the PE
     format: structrual checks, compliance checks, and memory mapping.
@@ -452,26 +453,60 @@ def is_pe_file(pe):
     believe the distinction among the two types of checks can ease the
     discussions of the various aspects of our work."
 
-    This function uses a subset of the YARA checks, for rudimentary structural
-    and compliance checks.
-    https://github.com/eurecom-s3/loaders-models/blob/d29d62bff9bff7f53f086f661b00168ffc082227/avs/yara/yara.lmod
+    This function only does a rudimentary structural check of the
+    IMAGE_DOS_SIGNATURE and IMAGE_NT_SIGNATURE.
 
     Note: The Windows loader does more complex checks and includes all three
     types of checks, and whether a PE file gets loaded varies between different
     versions.
     """
-    if pe.DOS_HEADER.e_magic != pefile.IMAGE_DOS_SIGNATURE:
-        return False
 
-    if pe.NT_HEADERS.Signature != pefile.IMAGE_NT_SIGNATURE:
-        return False
-
-    for section in pe.sections:
-        raw_data_end = section.PointerToRawData + section.SizeOfRawData
-        if raw_data_end > len(pe.__data__):
+    if isinstance(sample, (str, os.PathLike)):
+        stat = Path(os.fsdecode(sample)).stat()
+        if stat.st_size == 0:
             return False
+        fd = None
+        try:
+            fd = open(sample, "rb")
+            fileno = fd.fileno()
+            if hasattr(mmap, "MAP_PRIVATE"):
+                # Unix
+                __data__ = mmap.mmap(fileno, 0, mmap.MAP_PRIVATE)
+            else:
+                # Windows
+                __data__ = mmap.mmap(fileno, 0, access=mmap.ACCESS_READ)
+        finally:
+            if fd is not None:
+                fd.close()
+    elif isinstance(sample, (bytearray, bytes)):
+        __data__ = sample
 
-    return True
+    dos_header_data = __data__[:64]
+    if len(dos_header_data) != 64:
+        return False
+
+    DOS_HEADER = pefile.PE.__unpack_data__(
+        pefile.PE.__IMAGE_DOS_HEADER_format__, dos_header_data, file_offset=0
+    )
+
+    if not DOS_HEADER or DOS_HEADER.e_magic != pefile.IMAGE_DOS_SIGNATURE:
+        return False
+
+    if DOS_HEADER.e_lfanew > len(__data__):
+        return False
+
+    nt_headers_offset = DOS_HEADER.e_lfanew
+
+    NT_HEADERS = pefile.PE.__unpack_data__(
+        pefile.PE.__IMAGE_NT_HEADERS_format__,
+        __data__[nt_headers_offset : nt_headers_offset + 4],
+        file_offset=nt_headers_offset,
+    )
+
+    if not NT_HEADERS or not NT_HEADERS.Signature:
+        return False
+
+    return NT_HEADERS.Signature == pefile.IMAGE_NT_SIGNATURE
 
 
 def is_suspicious(pe):
