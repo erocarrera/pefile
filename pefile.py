@@ -1648,7 +1648,10 @@ class ExportData(DataContainer):
             and hasattr(self, "name")
         ):
             if name == "ordinal":
-                self.pe.set_word_at_offset(self.ordinal_offset, val)
+                # The name ordinal table holds indexes into the address table,
+                # so the export directory's Base is not stored in it.
+                base = self.pe.DIRECTORY_ENTRY_EXPORT.struct.Base
+                self.pe.set_word_at_offset(self.ordinal_offset, val - base)
             elif name == "address":
                 self.pe.set_dword_at_offset(self.address_offset, val)
             elif name == "name":

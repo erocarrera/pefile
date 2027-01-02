@@ -35,6 +35,24 @@ EXPECT_NAMES = [
 
 
 class TestExports:
+    def test_ordinal_write_does_not_shift_symbols(self):
+        """Assigning the current ordinal back must not move the symbol.
+
+        The name ordinal table holds indexes into the address table, without
+        the export directory's Base, so writing the ordinal as-is pointed
+        every name at a different function.
+        """
+        data = bytearray(PE_32)
+        for idx, _ in enumerate(EXPECT_NAMES):
+            data[0x218 + 4 * idx] = 0x01
+        pe = pefile.PE(data=data)
+        before = [(exp.ordinal, exp.name) for exp in pe.DIRECTORY_ENTRY_EXPORT.symbols]
+        for exp in pe.DIRECTORY_ENTRY_EXPORT.symbols:
+            exp.ordinal = exp.ordinal
+        rewritten = pefile.PE(data=pe.write())
+        after = [(exp.ordinal, exp.name) for exp in rewritten.DIRECTORY_ENTRY_EXPORT.symbols]
+        assert after == before
+
     def test_exports32(self):
         """Iterate all exports of the 32 bit binary, and validate that they are all accepted."""
         # Update all the symbol addresses to be __ImageBase+0x01
