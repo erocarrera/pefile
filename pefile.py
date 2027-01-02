@@ -976,6 +976,7 @@ class Structure:
             self.name = format[0]
         self.__file_offset__ = file_offset
         self.__all_zeroes__ = False
+        self.__normalized_values__ = {}
 
     def __get_format__(self) -> str:
         return self.__format_str__
@@ -1002,6 +1003,16 @@ class Structure:
         """Return size of the structure."""
         return self.__format_length__
 
+    def mark_as_normalized(self):
+        """Remember the current values as normalized, they differ from the file.
+
+        Fields that still have them when the structure is packed are written with
+        the value that was read from the file.
+        """
+        self.__normalized_values__ = {
+            key: getattr(self, key) for keys in self.__keys__ for key in keys
+        }
+
     def __unpack__(self, data):
         if len(data) > self.__format_length__:
             data = data[: self.__format_length__]
@@ -1027,6 +1038,8 @@ class Structure:
             new_val = None
             for key in self.__keys__[idx]:
                 new_val = getattr(self, key)
+                if new_val == self.__normalized_values__.get(key, val):
+                    new_val = val
                 # In the case of unions, when the first changed value
                 # is picked the loop is exited
                 if new_val != val:
@@ -1470,6 +1483,7 @@ class StructureWithBitfields(Structure):
         # StructureWithBitfields instances with the same format string
         self.__unpacked_data_elms__ = [None for _ in range(self.__format_length__)]
         self.__all_zeroes__ = False
+        self.__normalized_values__ = {}
         self.__file_offset__ = file_offset
         self.name = name if name is not None else format[0]
 
@@ -5898,6 +5912,7 @@ class PE:
                 )
                 import_desc.phmod = self.normalize_import_va(import_desc.phmod)
                 import_desc.szName = self.normalize_import_va(import_desc.szName)
+                import_desc.mark_as_normalized()
                 contains_addresses = True
 
             rva += import_desc.sizeof()
@@ -6402,6 +6417,7 @@ class PE:
                 )
                 thunk_data.Function = self.normalize_import_va(thunk_data.Function)
                 thunk_data.Ordinal = self.normalize_import_va(thunk_data.Ordinal)
+                thunk_data.mark_as_normalized()
 
             # Check if the AddressOfData lies within the range of RVAs that it's
             # being scanned, abort if that is the case, as it is very unlikely
