@@ -56,8 +56,11 @@ MAX_IMPORT_SYMBOLS = 0x2000
 
 # Limit maximum length for specific string types separately
 MAX_DLL_LENGTH = 0x200
-MAX_IMPORT_NAME_LENGTH = 0x200
-MAX_SYMBOL_NAME_LENGTH = 0x200
+MAX_IMPORT_NAME_LENGTH = 0x1000
+MAX_SYMBOL_NAME_LENGTH = 0x1000
+
+# imphash and exphash cover as much of a name as YARA reads
+MAX_HASH_NAME_LENGTH = 0x200
 
 # Limit maximum number of sections before processing of sections will stop
 MAX_SECTIONS = 0x800
@@ -6016,7 +6019,7 @@ class PE:
                         msg = f"Unable to look up ordinal {entry.dll}:{imp.ordinal:04x}"
                         raise PEFormatError(msg)
                 else:
-                    funcname = imp.name
+                    funcname = imp.name[:MAX_HASH_NAME_LENGTH]
 
                 if not funcname:
                     continue
@@ -6044,7 +6047,7 @@ class PE:
             return ""
 
         export_list = [
-            e.name.decode().lower()
+            e.name[:MAX_HASH_NAME_LENGTH].decode().lower()
             for e in self.DIRECTORY_ENTRY_EXPORT.symbols
             if e and e.name is not None
         ]

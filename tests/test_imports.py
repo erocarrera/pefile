@@ -1,4 +1,5 @@
 import struct
+from hashlib import md5
 
 import pytest
 
@@ -68,6 +69,34 @@ class TestImportSymbolLimit:
             monkeypatch.setattr(pefile, "MAX_IMPORT_SYMBOLS", 4000)  # still a limit
             pe.parse_data_directories([directory])
             assert sum(len(dll.imports) for dll in pe.DIRECTORY_ENTRY_IMPORT) < 2 * count
+
+
+class TestLongNames:
+    def test_whole_names_and_unchanged_hashes(self):
+        """cl.exe writes decorated names of up to 4095 characters."""
+        name = b"?f@@" + b"A" * 4091
+        rva = 0x1000  # the section starts at RVA 0x1000, file offset 0x400
+        table = bytearray(0x200)
+        # IMAGE_IMPORT_DESCRIPTOR followed by the null terminator
+        struct.pack_into("<IIIII", table, 0, rva + 0x40, 0, 0, rva + 0x60, rva + 0x50)
+        struct.pack_into("<I", table, 0x40, rva + 0x200)  # OriginalFirstThunk
+        struct.pack_into("<I", table, 0x50, rva + 0x200)  # FirstThunk
+        table[0x60:0x66] = b"a.dll\x00"
+        # IMAGE_EXPORT_DIRECTORY with one function and one name, the imported one
+        struct.pack_into("<12x7I", table, 0x80, rva + 0x60, 1, 1, 1, rva + 0xB0, rva + 0xB4, rva + 0xB8)
+        struct.pack_into("<IIH", table, 0xB0, rva, rva + 0x202, 0)
+        table += bytes(2) + name + b"\x00"  # Hint and name
+        data = bytearray(_create_pe(0x2000, 0x2000))
+        data[0x400 : 0x400 + len(table)] = table
+        # The DataDirectory array starts at file offset 0xB8: exports, imports.
+        struct.pack_into("<IIII", data, 0xB8, rva + 0x80, 40, rva, 40)
+
+        with pefile.PE(data=bytes(data)) as pe:
+            assert pe.DIRECTORY_ENTRY_IMPORT[0].imports[0].name == name
+            assert pe.DIRECTORY_ENTRY_EXPORT.symbols[0].name == name
+            hashed = name[:512].lower()
+            assert pe.get_imphash() == md5(b"a." + hashed).hexdigest()
+            assert pe.get_exphash() == md5(hashed).hexdigest()
 
 
 class TestImportRename:
