@@ -1176,3 +1176,19 @@ class TestPEFile:
         assert pe.write() == data
         assert pe.set_word_at_rva(0x1FFE, 0x4141)
         assert pe.set_word_at_rva(0x2000, 0x4141)
+
+    def test_set_bytes_at_offset_past_end_of_file(self):
+        """Data that would not fit before the end of the file must not be written,
+        writing it would make the file larger.
+        """
+        data = _create_pe(0x200, 0x200)
+        pe = pefile.PE(data=data)
+
+        assert not pe.set_dword_at_offset(len(data) - 2, 0x41414141)
+        assert not pe.set_qword_at_offset(len(data) - 4, 0x4141414141414141)
+        assert not pe.set_bytes_at_offset(len(data) - 1, b"AA")
+        assert pe.write() == data
+
+        assert pe.set_dword_at_offset(len(data) - 4, 0x41414141)  # ends at the end
+        assert pe.get_dword_from_offset(len(data) - 4) == 0x41414141
+        assert len(pe.write()) == len(data)
