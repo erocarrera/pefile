@@ -3128,10 +3128,10 @@ class PE:
 
         try:
             structure.__unpack__(data)
-        except PEFormatError as err:
+        except PEFormatError as exc:
             self.__warnings.append(
                 f'Corrupt header "{format[0]}" at file offset {file_offset}. '
-                f'Exception: {err}'
+                f'Exception: {exc}'
             )
             return None
 
@@ -3149,10 +3149,10 @@ class PE:
 
         try:
             structure.__unpack__(data)
-        except PEFormatError as err:
+        except PEFormatError as exc:
             self.__warnings.append(
                 f'Corrupt header "{format[0]}" at file offset {file_offset}. '
-                f'Exception: {err}'
+                f'Exception: {exc}'
             )
             return None
 
@@ -3941,9 +3941,9 @@ class PE:
                     else:
                         try:
                             value = entry[1](dir_entry.VirtualAddress, dir_entry.Size)
-                        except PEFormatError as excp:
+                        except PEFormatError as exc:
                             self.__warnings.append(
-                                f'Failed to process directory "{entry[0]}": {excp}'
+                                f'Failed to process directory "{entry[0]}": {exc}'
                             )
 
                     if value:
@@ -4037,10 +4037,10 @@ class PE:
                 rf.unwindinfo.set_chained_function_entry(
                     rva2rt[rf.unwindinfo.FunctionEntry]
                 )
-            except PEFormatError as excp:
+            except PEFormatError as exc:
                 self.__warnings.append(
                     "Failed parsing FunctionEntry of UNWIND_INFO at "
-                    f"{rf.struct.get_file_offset():x}: {excp}"
+                    f"{rf.struct.get_file_offset():x}: {exc}"
                 )
                 continue
 
@@ -5916,10 +5916,10 @@ class PE:
                     max_len,
                     contains_addresses,
                 )
-            except PEFormatError as excp:
+            except PEFormatError as exc:
                 self.__warnings.append(
                     "Error parsing the Delay import directory. "
-                    f"Invalid import data at RVA: {rva:#x} ({excp.value})"
+                    f"Invalid import data at RVA: {rva:#x} ({exc.value})"
                 )
 
             if error_count > 5:
@@ -6098,10 +6098,10 @@ class PE:
                         import_desc.ForwarderChain,
                         max_length=max_len,
                     )
-                except PEFormatError as e:
+                except PEFormatError as exc:
                     self.__warnings.append(
                         "Error parsing the import directory. "
-                        f"Invalid Import data at RVA: {rva:#x} ({e.value})"
+                        f"Invalid Import data at RVA: {rva:#x} ({exc.value})"
                     )
 
                 if error_count > 5:
