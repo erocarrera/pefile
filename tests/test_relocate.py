@@ -76,3 +76,41 @@ def test_relocate_image_guard_rf_pointers():
     load_config = pe.DIRECTORY_ENTRY_LOAD_CONFIG.struct
     assert load_config.GuardRFFailureRoutineFunctionPointer == 0x501000
     assert load_config.GuardRFVerifyStackPointerFunctionPointer == 0x501004
+
+
+def test_relocate_image_keeps_import_table():
+    """The imports must still be there after writing a rebased image."""
+    data = bytearray(_create_pe(0x1000, 0x400))
+    opt_offset = 64 + 4 + 20
+    # IMAGE_DIRECTORY_ENTRY_IMPORT (index 1) and BASERELOC (index 5)
+    struct.pack_into("<II", data, opt_offset + 0x60 + 1 * 8, 0x1100, 40)
+    struct.pack_into("<II", data, opt_offset + 0x60 + 5 * 8, 0x1000, 12)
+    struct.pack_into("<IIHH", data, 0x400, 0x1000, 12, 0, 0)
+    # Import descriptor, followed by the null one
+    struct.pack_into("<10I", data, 0x500, 0x1140, 0, 0, 0x1180, 0x1160, *[0] * 5)
+    # The lookup and address tables import a function by name and another by ordinal
+    for table_offset in (0x540, 0x560):
+        struct.pack_into("<III", data, table_offset, 0x1190, 0x80000007, 0)
+    data[0x580:0x58A] = b"test.dll\0\0"
+    data[0x590:0x598] = b"\0\0First\0"
+
+    def get_imports(pe):
+        return [
+            (entry.dll, imp.name, imp.ordinal, imp.address)
+            for entry in pe.DIRECTORY_ENTRY_IMPORT
+            for imp in entry.imports
+        ]
+
+    pe = pefile.PE(data=bytes(data))
+    assert get_imports(pe) == [
+        (b"test.dll", b"First", None, 0x401160),
+        (b"test.dll", None, 7, 0x401164),
+    ]
+
+    pe.relocate_image(0x500000)
+    expected = [
+        (b"test.dll", b"First", None, 0x501160),
+        (b"test.dll", None, 7, 0x501164),
+    ]
+    assert get_imports(pe) == expected
+    assert get_imports(pefile.PE(data=bytes(pe.write()))) == expected
